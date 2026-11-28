@@ -31,7 +31,7 @@ pub fn main(init: std.process.Init) !void {
     while (it.nextCodepoint()) |codepoint| {
         const glyph = font.characterToGlyphIndex(codepoint);
 
-        const char_bitmap, const metrics = try font.rasterize(gpa, glyph, scale);
+        const char_bitmap, const metrics = try font.rasterize(gpa, glyph, scale, scale);
 
         const y: i32 = vmetrics.ascent + @as(i16, @intCast(metrics.ymin));
         blit(char_bitmap, bitmap, @intCast(x), @intCast(y), metrics.width, metrics.height, width);

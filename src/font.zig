@@ -52,8 +52,10 @@ pub const Font = struct {
         const cmap_tables_len = readInt(u16, bytes[cmap + 2 ..][0..2]);
 
         const index_map = im: {
-            var i = cmap_tables_len - 1;
-            while (i >= 0) : (i -= 1) {
+            var i = cmap_tables_len;
+            while (true) {
+                i -= 1;
+                if (i == 0) return error.IndexMapMissing;
                 const encoding_record = cmap + 4 + 8 * i;
                 const platform_id = readInt(u16, bytes[encoding_record..][0..2]);
                 switch (platform_id) {
@@ -82,10 +84,10 @@ pub const Font = struct {
         };
     }
 
-    pub fn rasterize(f: *const Font, gpa: Allocator, glyph: i32, scale: f32) FontError!struct { []u8, GlyphMetrics } {
-        const metrics = glyphMetrics(f, glyph, scale);
+    pub fn rasterize(f: *const Font, gpa: Allocator, glyph: i32, scale_x: f32, scale_y: f32) FontError!struct { []u8, GlyphMetrics } {
+        const metrics = glyphMetrics(f, glyph, scale_x, scale_y);
 
-        const m_lines, const v_lines = try f.flattenEdges(gpa, glyph, scale);
+        const m_lines, const v_lines = try f.flattenEdges(gpa, glyph, @min(scale_x, scale_y));
         defer gpa.free(m_lines);
         defer gpa.free(v_lines);
 
@@ -118,29 +120,30 @@ pub const Font = struct {
         return if (i < 0) 0 else i;
     }
 
-    pub fn glyphMetrics(f: *const Font, glyph: i32, scale: f32) GlyphMetrics {
+    pub fn glyphMetrics(f: *const Font, glyph: i32, scale_x: f32, scale_y: f32) GlyphMetrics {
         const box = Glyph.glyphBox(f, glyph) orelse Rect.empty;
 
-        const xmin: f32 = @as(f32, @floatFromInt(box.x0)) * scale;
-        const ymin: f32 = @as(f32, @floatFromInt(box.y0)) * scale;
+        const xmin: f32 = @as(f32, @floatFromInt(box.x0)) * scale_x;
+        const ymin: f32 = @as(f32, @floatFromInt(box.y0)) * scale_y;
         const xmin_f: f32 = @floor(xmin);
         const ymin_f: f32 = @floor(ymin);
         const offset_x = xmin - xmin_f;
         const offset_y = ymin - ymin_f;
 
-        const x0: i32 = @trunc(xmin_f);
-        const y0: i32 = @trunc(ymin_f);
-        const x1: i32 = @ceil(@as(f32, @floatFromInt(box.x1)) * scale + offset_x);
-        const y1: i32 = @ceil(@as(f32, @floatFromInt(box.y1)) * scale + offset_y);
+        const x0: i32 = @floor(xmin_f);
+        const y0: i32 = @floor(ymin_f);
+        const width: u32 = @ceil(@as(f32, @floatFromInt(box.x1 - box.x0)) * scale_x + offset_x);
+        const height: u32 = @ceil(@as(f32, @floatFromInt(box.y1 - box.y0)) * scale_y + offset_y);
 
-        const hmetrics = f.glyphHorizontalMetrics(glyph, scale);
+        const hmetrics = f.glyphHorizontalMetrics(glyph, scale_x);
 
         return .{
-            .scale = scale,
+            .scale_x = scale_x,
+            .scale_y = scale_y,
             .xmin = x0,
             .ymin = y0,
-            .width = @intCast(x1 - x0),
-            .height = @intCast(y1 - y0),
+            .width = width,
+            .height = height,
             .advance_width = @intCast(hmetrics.advance_width),
             .offset_x = offset_x,
             .offset_y = offset_y,
@@ -233,7 +236,8 @@ pub const HMetrics = struct {
 };
 
 pub const GlyphMetrics = struct {
-    scale: f32,
+    scale_x: f32,
+    scale_y: f32,
     xmin: i32,
     ymin: i32,
     width: u32,

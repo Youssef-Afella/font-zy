@@ -20,7 +20,7 @@ pub fn main(init: std.process.Init) !void {
         const scale = font.scaleForEm(size);
 
         for (0..font.glyphs_len) |glyph| {
-            const char_bitmap, const metrics = try font.rasterize(gpa, @intCast(glyph), scale);
+            const char_bitmap, const metrics = try font.rasterize(gpa, @intCast(glyph), scale, scale);
             gpa.free(char_bitmap);
 
             std.debug.print("Size: {} Glyph: {} passed!\n", .{ size, glyph });

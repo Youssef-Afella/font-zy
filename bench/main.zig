@@ -26,13 +26,13 @@ pub fn main(init: std.process.Init) !void {
 
     // Config -------------------------------------------------------------------
     const character = 'g';
-    const size = 40;
+    const size = 20;
 
     // Parsing ------------------------------------------------------------------
     const font = try Font.load(font_bytes);
     const scale = font.scaleForEm(size);
     const glyph = font.characterToGlyphIndex(character);
-    const metrics = font.glyphMetrics(glyph, scale);
+    const metrics = font.glyphMetrics(glyph, scale, scale);
 
     //Pre-tesselating the edges
     const m_lines, const v_lines = try font.flattenEdges(gpa, glyph, scale);
@@ -42,7 +42,7 @@ pub fn main(init: std.process.Init) !void {
 
     //Allocations are excluded from the benchmark (zeroing is not)
     const buffer = try gpa.alloc(f32, metrics.width * metrics.height + 1);
-    const bitmap = try gpa.alloc(u8, metrics.width * metrics.height + 1);
+    const bitmap = try gpa.alloc(u8, metrics.width * metrics.height);
     defer gpa.free(buffer);
     defer gpa.free(bitmap);
     var raster = Raster.init(buffer, bitmap, metrics.width, metrics.height);

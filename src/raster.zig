@@ -8,39 +8,37 @@ pub const Raster = struct {
     b: []u8,
     w: u32,
     h: u32,
-    mx: f32,
-    my: f32,
 
     pub fn init(buffer: []f32, bitmap: []u8, width: u32, height: u32) Raster {
         @memset(bitmap, 0);
-
-        const mx: i32 = @bitCast(@as(f32, @floatFromInt(width)));
-        const my: i32 = @bitCast(@as(f32, @floatFromInt(height)));
 
         return .{
             .a = buffer,
             .b = bitmap,
             .w = width,
             .h = height,
-            .mx = @bitCast(mx - 1),
-            .my = @bitCast(my - 1),
         };
     }
 
     pub inline fn draw(r: *Raster, m_lines: []Edge, v_lines: []Edge, metrics: *const GlyphMetrics) void {
+        //const mx: f32 = @bitCast(@as(i32, @bitCast(@as(f32, @floatFromInt(r.w)))) - 1);
+        //const my: f32 = @bitCast(@as(i32, @bitCast(@as(f32, @floatFromInt(r.h)))) - 1);
+        //std.mem.doNotOptimizeAway(mx);
+        //std.mem.doNotOptimizeAway(my);
+
         for (v_lines) |line| {
-            const cx0 = @min(line.x0 * metrics.scale + metrics.offset_x, r.mx);
-            const cy0 = @min(line.y0 * metrics.scale + metrics.offset_y, r.my);
-            const cy1 = @min(line.y1 * metrics.scale + metrics.offset_y, r.my);
+            const cx0 = line.x0 * metrics.scale_x + metrics.offset_x;
+            const cy0 = line.y0 * metrics.scale_y + metrics.offset_y;
+            const cy1 = line.y1 * metrics.scale_y + metrics.offset_y;
 
             r.drawVLine(cx0, cy0, cy1);
         }
 
         for (m_lines) |line| {
-            const cx0 = @min(line.x0 * metrics.scale + metrics.offset_x, r.mx);
-            const cx1 = @min(line.x1 * metrics.scale + metrics.offset_x, r.mx);
-            const cy0 = @min(line.y0 * metrics.scale + metrics.offset_y, r.my);
-            const cy1 = @min(line.y1 * metrics.scale + metrics.offset_y, r.my);
+            const cx0 = line.x0 * metrics.scale_x + metrics.offset_x;
+            const cy0 = line.y0 * metrics.scale_y + metrics.offset_y;
+            const cx1 = line.x1 * metrics.scale_x + metrics.offset_x;
+            const cy1 = line.y1 * metrics.scale_y + metrics.offset_y;
 
             r.drawMLine(cx0, cy0, cx1, cy1);
         }
@@ -83,8 +81,6 @@ pub const Raster = struct {
 
     inline fn add(r: *Raster, i: usize, v0: f32, v1: f32) void {
         const flag0 = r.b[i];
-        const flag1 = r.b[i + 1];
-
         if (flag0 == 0) {
             r.a[i] = v0;
             r.b[i] = 255;
@@ -92,6 +88,9 @@ pub const Raster = struct {
             r.a[i] += v0;
         }
 
+        if (i + 1 == r.b.len) return;
+
+        const flag1 = r.b[i + 1];
         if (flag1 == 0) {
             r.a[i + 1] = v1;
             r.b[i + 1] = 255;
@@ -109,22 +108,16 @@ pub const Raster = struct {
 
         var sy: i32 = undefined;
         var sy_f: f32 = undefined;
-        var idy: f32 = undefined;
         var plane_y: f32 = undefined;
-        var ty: f32 = undefined;
 
         if (dy < 0.0) {
             sy = -w;
             sy_f = -1.0;
-            idy = -1.0 / dy;
             plane_y = y0f - y0;
-            ty = -plane_y * idy;
         } else {
             sy = w;
             sy_f = 1.0;
-            idy = 1.0 / dy;
             plane_y = y0f - y0 + 1;
-            ty = plane_y * idy;
         }
 
         const x0i: i32 = @trunc(x0);
@@ -141,7 +134,6 @@ pub const Raster = struct {
             const prev_y = y;
 
             y = plane_y;
-            ty += idy;
             i += sy;
             plane_y += sy_f;
 
