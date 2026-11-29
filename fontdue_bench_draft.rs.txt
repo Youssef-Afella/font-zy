@@ -1,6 +1,7 @@
-// The benchmark I used to compair my lib against fontdue
+// The benchmark I used to compair my lib against fontdue.
 // I tried to exclude anything related to memory allocations since I don't have an idea about the convention used by rust
-// I'm not a rust expert so please if I'm doing anything wrong that could disfavor the lib in the benchmark please let me know
+// also I dont think we are interested in compairing speed of mem allocations here.
+// I'm not a rust expert so please if I'm doing anything wrong that could disfavor the lib in the benchmark please let me know.
 // Running this will require some edits in the lib regarding the permissions and the function for accumulation (get_bitmap_no_alloc)
 
 /*

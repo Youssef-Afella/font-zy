@@ -1,5 +1,6 @@
 const Font = @import("../font.zig").Font;
 const Tables = @import("../font.zig").Tables;
+const Box = @import("../font.zig").Box;
 const VMetrics = @import("../font.zig").VMetrics;
 const HMetrics = @import("../font.zig").HMetrics;
 
@@ -7,6 +8,18 @@ pub fn unitPerEm(f: *const Font) u16 {
     const head = f.table_offsets[Tables.head.int()];
     const bytes = f.font_bytes[head..];
     return readInt(u16, bytes[18..][0..2]);
+}
+
+pub fn maxBox(f: *const Font) Box {
+    const head = f.table_offsets[Tables.head.int()];
+    const bytes = f.font_bytes[head..];
+
+    return .{
+        .x0 = readInt(i16, bytes[36..][0..2]),
+        .y0 = readInt(i16, bytes[38..][0..2]),
+        .x1 = readInt(i16, bytes[40..][0..2]),
+        .y1 = readInt(i16, bytes[42..][0..2]),
+    };
 }
 
 pub fn verticalMetrics(f: *const Font) VMetrics {

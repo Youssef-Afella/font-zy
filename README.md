@@ -1,5 +1,7 @@
 # font-zy
 
+<img width="1200" height="280" alt="Title" src="title-splash.pgm" />
+
 Blazing fast single-threaded font rasterizer written in zig. (WIP)
 
 **Note:** The TTF parser is minimal and exists only to demonstrate the rasterization algorithm. It is not meant for production use.<br>

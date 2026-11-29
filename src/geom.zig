@@ -5,7 +5,7 @@ const Font = @import("font.zig").Font;
 const Vertex = @import("font.zig").Vertex;
 const Point = @import("font.zig").Point;
 const Edge = @import("font.zig").Edge;
-const Rect = @import("font.zig").Rect;
+const Box = @import("font.zig").Box;
 
 pub const FlatCurves = struct {
     points: []Point,
@@ -23,14 +23,14 @@ pub const FlatCurves = struct {
     }
 };
 
-pub fn getEdgeList(gpa: Allocator, vertices: []Vertex, scale: f32, rect: Rect) !struct { []Edge, []Edge } {
+pub fn getEdgeList(gpa: Allocator, vertices: []Vertex, scale: f32, rect: Box) !struct { []Edge, []Edge } {
     var curves = try flattenCurves(gpa, vertices, 6.0 / scale);
     defer curves.deinit(gpa);
 
     return try toEdgeList(gpa, curves.points, curves.contour_lengths, rect);
 }
 
-fn toEdgeList(gpa: Allocator, pts: []Point, wcount: []u32, rect: Rect) !struct { []Edge, []Edge } {
+fn toEdgeList(gpa: Allocator, pts: []Point, wcount: []u32, rect: Box) !struct { []Edge, []Edge } {
     const xmin: f32 = @floatFromInt(rect.x0);
     const ymin: f32 = @floatFromInt(rect.y0);
     const width: f32 = @floatFromInt(rect.x1 - rect.x0);

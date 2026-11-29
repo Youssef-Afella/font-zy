@@ -3,10 +3,10 @@ const Allocator = std.mem.Allocator;
 
 const Font = @import("../font.zig").Font;
 const Tables = @import("../font.zig").Tables;
-const Rect = @import("../font.zig").Rect;
+const Box = @import("../font.zig").Box;
 const Vertex = @import("../font.zig").Vertex;
 
-pub fn glyphBox(f: *const Font, glyph: i32) ?Rect {
+pub fn glyphBox(f: *const Font, glyph: i32) ?Box {
     const offset = glyfOffset(f, glyph) orelse return null;
     const bytes = f.font_bytes[offset..];
     return .{

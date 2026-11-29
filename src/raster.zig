@@ -1,7 +1,13 @@
-const std = @import("std");
+// Safety checks are disabled in this whole file for performance.
+// This is not intended to be used directly by the user.
+// The raster assumes clamped inputs and enough error margings in the processing buffers.
+// Please be aware of that if you are planning to repurpose this raster for your lib.
 
+const std = @import("std");
 const Edge = @import("font.zig").Edge;
-const GlyphMetrics = @import("font.zig").GlyphMetrics;
+
+// Enable it if you are debugging this raster
+const runtime_safety = false;
 
 pub const Raster = struct {
     bitmap: []u8,
@@ -13,6 +19,7 @@ pub const Raster = struct {
     w: u32,
 
     pub fn init(bitmap: []u8, areas: []f32, flags: []u8, width: u32, height: u32, safe_width: u32) Raster {
+        @setRuntimeSafety(runtime_safety);
         @memset(flags, 0);
 
         return .{
@@ -25,65 +32,76 @@ pub const Raster = struct {
         };
     }
 
-    pub inline fn draw(r: *Raster, m_lines: []Edge, v_lines: []Edge, metrics: *const GlyphMetrics) void {
+    pub fn draw(noalias r: *Raster, m_lines: []Edge, v_lines: []Edge, scale_x: f32, scale_y: f32, offset_x: f32, offset_y: f32) void {
+        @setRuntimeSafety(runtime_safety);
+
         for (v_lines) |line| {
-            const x0 = line.x0 * metrics.scale_x + metrics.offset_x;
-            const y0 = line.y0 * metrics.scale_y + metrics.offset_y;
-            const y1 = line.y1 * metrics.scale_y + metrics.offset_y;
+            const x0 = line.x0 * scale_x + offset_x;
+            const y0 = line.y0 * scale_y + offset_y;
+            const y1 = line.y1 * scale_y + offset_y;
             r.drawVLine(x0, y0, y1);
         }
 
         for (m_lines) |line| {
-            const x0 = line.x0 * metrics.scale_x + metrics.offset_x;
-            const y0 = line.y0 * metrics.scale_y + metrics.offset_y;
-            const x1 = line.x1 * metrics.scale_x + metrics.offset_x;
-            const y1 = line.y1 * metrics.scale_y + metrics.offset_y;
-
+            const x0 = line.x0 * scale_x + offset_x;
+            const y0 = line.y0 * scale_y + offset_y;
+            const x1 = line.x1 * scale_x + offset_x;
+            const y1 = line.y1 * scale_y + offset_y;
             r.drawMLine(x0, y0, x1, y1);
         }
     }
 
-    pub inline fn fill(r: *Raster) void {
+    pub inline fn fill(noalias r: *Raster) void {
+        @setRuntimeSafety(runtime_safety);
+
         const stride = u64;
         const stride_len = @sizeOf(stride);
         const stride_mask = std.math.maxInt(stride) / 0xFF;
         const len = r.width & ~@as(usize, stride_len - 1);
 
         for (0..r.height) |y| {
-            const a_row = y * r.w;
+            const a_row = (y + 1) * r.w;
             const b_row = y * r.width;
 
             var acc: f32 = 0.0;
             var k: u32 = 0;
 
             while (k < len) : (k += stride_len) {
-                const p: *align(1) stride = @ptrCast(r.b[a_row + k ..].ptr);
+                const ak = a_row + k + 1;
+                const bk = b_row + k;
+
+                const p: *align(1) stride = @ptrCast(r.b.ptr + ak);
                 const mask: stride = p.*;
 
                 if (mask == 0) {
                     const v: u8 = @trunc(@max(0.0, @min(acc * 255.9, 255.0)));
-                    const bitmap: *align(1) stride = @ptrCast(r.bitmap[b_row + k ..].ptr);
+                    const bitmap: *align(1) stride = @ptrCast(r.bitmap.ptr + bk);
                     bitmap.* = @as(stride, v) * stride_mask;
                 } else {
                     inline for (0..stride_len) |i| {
-                        if (r.b[a_row + k + i] != 0) {
-                            acc += r.a[a_row + k + i];
+                        if (r.b[ak + i] != 0) {
+                            acc += r.a[ak + i];
                         }
-                        r.bitmap[b_row + k + i] = @trunc(@max(0.0, @min(acc * 255.9, 255.0)));
+                        r.bitmap[bk + i] = @trunc(@max(0.0, @min(acc * 255.9, 255.0)));
                     }
                 }
             }
 
             while (k < r.width) : (k += 1) {
-                if (r.b[a_row + k] != 0) {
-                    acc += r.a[a_row + k];
+                const ak = a_row + k + 1;
+                const bk = b_row + k;
+
+                if (r.b[ak] != 0) {
+                    acc += r.a[ak];
                 }
-                r.bitmap[b_row + k] = @trunc(@max(0.0, @min(acc * 255.9, 255.0)));
+                r.bitmap[bk] = @trunc(@max(0.0, @min(acc * 255.9, 255.0)));
             }
         }
     }
 
-    inline fn add(r: *Raster, i: usize, v0: f32, v1: f32) void {
+    inline fn add(noalias r: *Raster, i: usize, v0: f32, v1: f32) void {
+        @setRuntimeSafety(runtime_safety);
+
         const flag0 = r.b[i];
         const flag1 = r.b[i + 1];
 
@@ -102,7 +120,9 @@ pub const Raster = struct {
         }
     }
 
-    inline fn drawVLine(r: *Raster, x0: f32, y0: f32, y1: f32) void {
+    inline fn drawVLine(noalias r: *Raster, x0: f32, y0: f32, y1: f32) void {
+        @setRuntimeSafety(runtime_safety);
+
         const w: i32 = @intCast(r.w);
         const x0f: f32 = @trunc(x0);
         const y0f: f32 = @trunc(y0);
@@ -125,12 +145,12 @@ pub const Raster = struct {
 
         const x0i: i32 = @trunc(x0);
         const y0i: i32 = @trunc(y0);
-        const y1i: i32 = @trunc(y1 - sy_f * 0.0001);
+        const y1i: i32 = @trunc(y1);
         var iter: u32 = @abs(y0i - y1i);
 
         const x: f32 = x0 - x0f;
         var y: f32 = 0;
-        var i: i32 = x0i + y0i * w;
+        var i: i32 = (x0i + 1) + (y0i + 1) * w;
 
         while (iter > 0) : (iter -= 1) {
             const prev_i = i;
@@ -150,7 +170,9 @@ pub const Raster = struct {
         r.add(@intCast(i), height - left, left);
     }
 
-    inline fn drawMLine(r: *Raster, x0: f32, y0: f32, x1: f32, y1: f32) void {
+    inline fn drawMLine(noalias r: *Raster, x0: f32, y0: f32, x1: f32, y1: f32) void {
+        @setRuntimeSafety(runtime_safety);
+
         const w: i32 = @intCast(r.w);
         const x0f: f32 = @trunc(x0);
         const y0f: f32 = @trunc(y0);
@@ -204,14 +226,14 @@ pub const Raster = struct {
 
         const x0i: i32 = @trunc(x0);
         const y0i: i32 = @trunc(y0);
-        const x1i: i32 = @trunc(x1 - sx_f * 0.0001);
-        const y1i: i32 = @trunc(y1 - sy_f * 0.0001);
+        const x1i: i32 = @trunc(x1);
+        const y1i: i32 = @trunc(y1);
         var iter = @abs(x1i - x0i) + @abs(y1i - y0i);
 
         plane_x *= 0.5;
         var x: f32 = 0;
         var y: f32 = 0;
-        var i: i32 = x0i + y0i * w;
+        var i: i32 = (x0i + 1) + (y0i + 1) * w;
 
         while (iter > 0) : (iter -= 1) {
             const prev_i = i;

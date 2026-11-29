@@ -84,28 +84,47 @@ pub const Font = struct {
         };
     }
 
-    pub fn rasterize(f: *const Font, gpa: Allocator, glyph: i32, scale_x: f32, scale_y: f32) FontError!struct { []u8, GlyphMetrics } {
-        const metrics = glyphMetrics(f, glyph, scale_x, scale_y);
+    pub fn rasterize(f: *const Font, gpa: Allocator, areas: []f32, flags: []u8, safe_width: u32, glyph: i32, scale_x: f32, scale_y: f32) FontError!struct { []u8, GlyphMetrics } {
+        const metrics = f.glyphMetrics(glyph, scale_x, scale_y);
 
         const m_lines, const v_lines = try f.flattenEdges(gpa, glyph, @min(scale_x, scale_y));
         defer gpa.free(m_lines);
         defer gpa.free(v_lines);
 
-        const areas = try gpa.alloc(f32, (metrics.width + 2) * (metrics.height + 2));
-        const flags = try gpa.alloc(u8, (metrics.width + 2) * (metrics.height + 2));
+        const bitmap = try gpa.alloc(u8, metrics.width * metrics.height);
+
+        var raster = Raster.init(bitmap, areas, flags, metrics.width, metrics.height, safe_width);
+        raster.draw(m_lines, v_lines, metrics.scale_x, metrics.scale_y, metrics.offset_x, metrics.offset_y);
+        raster.fill();
+
+        return .{ bitmap, metrics };
+    }
+
+    /// Simple to use but not recommended (allocates a lot).
+    /// Please refer to the example provided in the lib repo.
+    pub fn rasterizeSimple(f: *const Font, gpa: Allocator, codepoint: u21, scale_x: f32, scale_y: f32) FontError!struct { []u8, GlyphMetrics } {
+        const glyph = f.characterToGlyphIndex(codepoint);
+        const metrics = f.glyphMetrics(glyph, scale_x, scale_y);
+
+        const m_lines, const v_lines = try f.flattenEdges(gpa, glyph, @min(scale_x, scale_y));
+        defer gpa.free(m_lines);
+        defer gpa.free(v_lines);
+
+        const areas = try gpa.alloc(f32, (metrics.width + 3) * (metrics.height + 3));
+        const flags = try gpa.alloc(u8, (metrics.width + 3) * (metrics.height + 3));
         const bitmap = try gpa.alloc(u8, metrics.width * metrics.height);
         defer gpa.free(areas);
         defer gpa.free(flags);
 
-        var raster = Raster.init(bitmap, areas, flags, metrics.width, metrics.height, metrics.width + 2);
-        raster.draw(m_lines, v_lines, &metrics);
+        var raster = Raster.init(bitmap, areas, flags, metrics.width, metrics.height, metrics.width + 3);
+        raster.draw(m_lines, v_lines, metrics.scale_x, metrics.scale_y, metrics.offset_x, metrics.offset_y);
         raster.fill();
 
         return .{ bitmap, metrics };
     }
 
     pub fn flattenEdges(f: *const Font, gpa: Allocator, glyph: i32, scale: f32) FontError!struct { []Edge, []Edge } {
-        const box = Glyph.glyphBox(f, glyph) orelse Rect.empty;
+        const box = Glyph.glyphBox(f, glyph) orelse Box.empty;
 
         const vertices = try Glyph.glyphShape(f, gpa, glyph);
         defer gpa.free(vertices);
@@ -122,8 +141,27 @@ pub const Font = struct {
         return if (i < 0) 0 else i;
     }
 
+    pub fn allocateProcessingBuffers(f: *const Font, gpa: Allocator, scale_x: f32, scale_y: f32) !struct { []f32, []u8, u32 } {
+        const box = Metrics.maxBox(f);
+
+        const xmin: f32 = @as(f32, @floatFromInt(box.x0)) * scale_x;
+        const ymin: f32 = @as(f32, @floatFromInt(box.y0)) * scale_y;
+        const xmin_f: f32 = @floor(xmin);
+        const ymin_f: f32 = @floor(ymin);
+        const offset_x = xmin - xmin_f;
+        const offset_y = ymin - ymin_f;
+
+        const width: u32 = @ceil(@as(f32, @floatFromInt(box.x1 - box.x0)) * scale_x + offset_x);
+        const height: u32 = @ceil(@as(f32, @floatFromInt(box.y1 - box.y0)) * scale_y + offset_y);
+
+        const areas = try gpa.alloc(f32, (width + 3) * (height + 3));
+        const flags = try gpa.alloc(u8, (width + 3) * (height + 3));
+
+        return .{ areas, flags, width + 3 };
+    }
+
     pub fn glyphMetrics(f: *const Font, glyph: i32, scale_x: f32, scale_y: f32) GlyphMetrics {
-        const box = Glyph.glyphBox(f, glyph) orelse Rect.empty;
+        const box = Glyph.glyphBox(f, glyph) orelse Box.empty;
 
         const xmin: f32 = @as(f32, @floatFromInt(box.x0)) * scale_x;
         const ymin: f32 = @as(f32, @floatFromInt(box.y0)) * scale_y;
@@ -249,13 +287,13 @@ pub const GlyphMetrics = struct {
     offset_y: f32,
 };
 
-pub const Rect = struct {
+pub const Box = struct {
     x0: i32,
     y0: i32,
     x1: i32,
     y1: i32,
 
-    pub const empty: Rect = .{
+    pub const empty: Box = .{
         .x0 = 0,
         .y0 = 0,
         .x1 = 0,
