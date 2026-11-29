@@ -91,11 +91,13 @@ pub const Font = struct {
         defer gpa.free(m_lines);
         defer gpa.free(v_lines);
 
-        const buffer = try gpa.alloc(f32, metrics.width * metrics.height + 1);
-        const bitmap = try gpa.alloc(u8, metrics.width * metrics.height + 1);
-        defer gpa.free(buffer);
+        const areas = try gpa.alloc(f32, (metrics.width + 2) * (metrics.height + 2));
+        const flags = try gpa.alloc(u8, (metrics.width + 2) * (metrics.height + 2));
+        const bitmap = try gpa.alloc(u8, metrics.width * metrics.height);
+        defer gpa.free(areas);
+        defer gpa.free(flags);
 
-        var raster = Raster.init(buffer, bitmap, metrics.width, metrics.height);
+        var raster = Raster.init(bitmap, areas, flags, metrics.width, metrics.height, metrics.width + 2);
         raster.draw(m_lines, v_lines, &metrics);
         raster.fill();
 

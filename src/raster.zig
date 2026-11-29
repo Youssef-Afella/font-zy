@@ -4,43 +4,42 @@ const Edge = @import("font.zig").Edge;
 const GlyphMetrics = @import("font.zig").GlyphMetrics;
 
 pub const Raster = struct {
+    bitmap: []u8,
+    width: u32,
+    height: u32,
+
     a: []f32,
     b: []u8,
     w: u32,
-    h: u32,
 
-    pub fn init(buffer: []f32, bitmap: []u8, width: u32, height: u32) Raster {
-        @memset(bitmap, 0);
+    pub fn init(bitmap: []u8, areas: []f32, flags: []u8, width: u32, height: u32, safe_width: u32) Raster {
+        @memset(flags, 0);
 
         return .{
-            .a = buffer,
-            .b = bitmap,
-            .w = width,
-            .h = height,
+            .bitmap = bitmap,
+            .width = width,
+            .height = height,
+            .a = areas,
+            .b = flags,
+            .w = safe_width,
         };
     }
 
     pub inline fn draw(r: *Raster, m_lines: []Edge, v_lines: []Edge, metrics: *const GlyphMetrics) void {
-        //const mx: f32 = @bitCast(@as(i32, @bitCast(@as(f32, @floatFromInt(r.w)))) - 1);
-        //const my: f32 = @bitCast(@as(i32, @bitCast(@as(f32, @floatFromInt(r.h)))) - 1);
-        //std.mem.doNotOptimizeAway(mx);
-        //std.mem.doNotOptimizeAway(my);
-
         for (v_lines) |line| {
-            const cx0 = line.x0 * metrics.scale_x + metrics.offset_x;
-            const cy0 = line.y0 * metrics.scale_y + metrics.offset_y;
-            const cy1 = line.y1 * metrics.scale_y + metrics.offset_y;
-
-            r.drawVLine(cx0, cy0, cy1);
+            const x0 = line.x0 * metrics.scale_x + metrics.offset_x;
+            const y0 = line.y0 * metrics.scale_y + metrics.offset_y;
+            const y1 = line.y1 * metrics.scale_y + metrics.offset_y;
+            r.drawVLine(x0, y0, y1);
         }
 
         for (m_lines) |line| {
-            const cx0 = line.x0 * metrics.scale_x + metrics.offset_x;
-            const cy0 = line.y0 * metrics.scale_y + metrics.offset_y;
-            const cx1 = line.x1 * metrics.scale_x + metrics.offset_x;
-            const cy1 = line.y1 * metrics.scale_y + metrics.offset_y;
+            const x0 = line.x0 * metrics.scale_x + metrics.offset_x;
+            const y0 = line.y0 * metrics.scale_y + metrics.offset_y;
+            const x1 = line.x1 * metrics.scale_x + metrics.offset_x;
+            const y1 = line.y1 * metrics.scale_y + metrics.offset_y;
 
-            r.drawMLine(cx0, cy0, cx1, cy1);
+            r.drawMLine(x0, y0, x1, y1);
         }
     }
 
@@ -48,39 +47,46 @@ pub const Raster = struct {
         const stride = u64;
         const stride_len = @sizeOf(stride);
         const stride_mask = std.math.maxInt(stride) / 0xFF;
+        const len = r.width & ~@as(usize, stride_len - 1);
 
-        var acc: f32 = 0.0;
-        var k: u32 = 0;
+        for (0..r.height) |y| {
+            const a_row = y * r.w;
+            const b_row = y * r.width;
 
-        const len = r.b.len & ~@as(usize, stride_len - 1);
+            var acc: f32 = 0.0;
+            var k: u32 = 0;
 
-        while (k < len) : (k += stride_len) {
-            const p: *align(1) stride = @ptrCast(r.b[k..].ptr);
-            const mask: stride = p.*;
+            while (k < len) : (k += stride_len) {
+                const p: *align(1) stride = @ptrCast(r.b[a_row + k ..].ptr);
+                const mask: stride = p.*;
 
-            if (mask == 0) {
-                const v: u8 = @trunc(@max(0.0, @min(acc * 255.9, 255.0)));
-                p.* = @as(stride, v) * stride_mask;
-            } else {
-                inline for (0..stride_len) |i| {
-                    if (r.b[k + i] != 0) {
-                        acc += r.a[k + i];
+                if (mask == 0) {
+                    const v: u8 = @trunc(@max(0.0, @min(acc * 255.9, 255.0)));
+                    const bitmap: *align(1) stride = @ptrCast(r.bitmap[b_row + k ..].ptr);
+                    bitmap.* = @as(stride, v) * stride_mask;
+                } else {
+                    inline for (0..stride_len) |i| {
+                        if (r.b[a_row + k + i] != 0) {
+                            acc += r.a[a_row + k + i];
+                        }
+                        r.bitmap[b_row + k + i] = @trunc(@max(0.0, @min(acc * 255.9, 255.0)));
                     }
-                    r.b[k + i] = @trunc(@max(0.0, @min(acc * 255.9, 255.0)));
                 }
             }
-        }
 
-        while (k < r.b.len) : (k += 1) {
-            if (r.b[k] != 0) {
-                acc += r.a[k];
+            while (k < r.width) : (k += 1) {
+                if (r.b[a_row + k] != 0) {
+                    acc += r.a[a_row + k];
+                }
+                r.bitmap[b_row + k] = @trunc(@max(0.0, @min(acc * 255.9, 255.0)));
             }
-            r.b[k] = @trunc(@max(0.0, @min(acc * 255.9, 255.0)));
         }
     }
 
     inline fn add(r: *Raster, i: usize, v0: f32, v1: f32) void {
         const flag0 = r.b[i];
+        const flag1 = r.b[i + 1];
+
         if (flag0 == 0) {
             r.a[i] = v0;
             r.b[i] = 255;
@@ -88,9 +94,6 @@ pub const Raster = struct {
             r.a[i] += v0;
         }
 
-        if (i + 1 == r.b.len) return;
-
-        const flag1 = r.b[i + 1];
         if (flag1 == 0) {
             r.a[i + 1] = v1;
             r.b[i + 1] = 255;

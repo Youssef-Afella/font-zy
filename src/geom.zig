@@ -33,6 +33,9 @@ pub fn getEdgeList(gpa: Allocator, vertices: []Vertex, scale: f32, rect: Rect) !
 fn toEdgeList(gpa: Allocator, pts: []Point, wcount: []u32, rect: Rect) !struct { []Edge, []Edge } {
     const xmin: f32 = @floatFromInt(rect.x0);
     const ymin: f32 = @floatFromInt(rect.y0);
+    const width: f32 = @floatFromInt(rect.x1 - rect.x0);
+    const height: f32 = @floatFromInt(rect.y1 - rect.y0);
+    if (width < 0 or height < 0) return .{ &.{}, &.{} };
 
     const edge_alloc_n = n: {
         var n: u32 = 1;
@@ -62,22 +65,23 @@ fn toEdgeList(gpa: Allocator, pts: []Point, wcount: []u32, rect: Rect) !struct {
             if (p[j].y == p[k].y)
                 continue;
 
-            const x0 = p[a].x - xmin;
-            const y0 = -p[a].y - ymin;
-            const x1 = p[b].x - xmin;
-            const y1 = -p[b].y - ymin;
+            const x0 = @max(0, @min(p[a].x - xmin, width));
+            const y0 = @max(0, @min(-p[a].y - ymin, height));
+            const x1 = @max(0, @min(p[b].x - xmin, width));
+            const y1 = @max(0, @min(-p[b].y - ymin, height));
+
+            const edge: Edge = .{
+                .x0 = x0,
+                .y0 = y0,
+                .x1 = x1,
+                .y1 = y1,
+            };
 
             if (x0 == x1) {
-                v_lines[v_line_count].x0 = x0;
-                v_lines[v_line_count].y0 = y0;
-                v_lines[v_line_count].x1 = x1;
-                v_lines[v_line_count].y1 = y1;
+                v_lines[v_line_count] = edge;
                 v_line_count += 1;
             } else {
-                m_lines[m_line_count].x0 = x0;
-                m_lines[m_line_count].y0 = y0;
-                m_lines[m_line_count].x1 = x1;
-                m_lines[m_line_count].y1 = y1;
+                m_lines[m_line_count] = edge;
                 m_line_count += 1;
             }
         }

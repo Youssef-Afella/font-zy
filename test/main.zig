@@ -7,8 +7,8 @@ pub fn main(init: std.process.Init) !void {
 
     const font_bytes = try std.Io.Dir.cwd().readFileAlloc(
         init.io,
-        "fonts/Roboto/Roboto-Regular.ttf",
-        //"fonts/JetBrainsMono/JetBrainsMono-Medium.ttf",
+        //"fonts/Roboto/Roboto-Regular.ttf",
+        "fonts/JetBrainsMono/JetBrainsMono-Medium.ttf",
         gpa,
         .limited(10 * 1024 * 1024),
     );
@@ -16,7 +16,7 @@ pub fn main(init: std.process.Init) !void {
     const font = try Font.load(font_bytes);
 
     for (1..300) |k| {
-        const size: f32 = @as(f32, @floatFromInt(k)) * 1.0;
+        const size: f32 = @as(f32, @floatFromInt(k)) * 0.1;
         const scale = font.scaleForEm(size);
 
         for (0..font.glyphs_len) |glyph| {

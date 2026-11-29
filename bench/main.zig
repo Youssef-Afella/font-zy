@@ -41,11 +41,14 @@ pub fn main(init: std.process.Init) !void {
     std.debug.print("VLines: {}, MLines: {}\n", .{ v_lines.len, m_lines.len });
 
     //Allocations are excluded from the benchmark (zeroing is not)
-    const buffer = try gpa.alloc(f32, metrics.width * metrics.height + 1);
+    const areas = try gpa.alloc(f32, (metrics.width + 2) * (metrics.height + 2));
+    const flags = try gpa.alloc(u8, (metrics.width + 2) * (metrics.height + 2));
     const bitmap = try gpa.alloc(u8, metrics.width * metrics.height);
-    defer gpa.free(buffer);
+    defer gpa.free(areas);
+    defer gpa.free(flags);
     defer gpa.free(bitmap);
-    var raster = Raster.init(buffer, bitmap, metrics.width, metrics.height);
+
+    var raster = Raster.init(bitmap, areas, flags, metrics.width, metrics.height, metrics.width + 2);
 
     // Benchmark ---------------------------------------------------------------------
     // Steps timed here are : Edges transform, Zeroing, Rasterizing, Accumulation
