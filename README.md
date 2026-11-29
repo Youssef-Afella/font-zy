@@ -1,6 +1,6 @@
 # font-zy
 
-<img width="1200" height="280" alt="Title" src="title-splash.pgm" />
+<img width="1200" height="280" alt="Title" src="title-splash.png" />
 
 Blazing fast single-threaded font rasterizer written in zig. (WIP)
 

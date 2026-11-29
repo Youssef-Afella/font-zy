@@ -81,6 +81,7 @@ fn blit(src: []u8, dst: []u8, x: u32, y: u32, w: u32, h: u32, width: u32) void {
     }
 }
 
+// TODO: Write a minimal PNG exporter to not have to convert the output each time
 fn dumpPGM(io: std.Io, bitmap: []const u8, width: u32, height: u32, filename: []const u8) !void {
     const file = try std.Io.Dir.cwd().createFile(io, filename, .{});
     defer file.close(io);
