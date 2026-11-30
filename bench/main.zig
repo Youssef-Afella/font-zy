@@ -31,9 +31,9 @@ pub fn main(init: std.process.Init) !void {
 
     // Parsing ------------------------------------------------------------------
     const font = try Font.load(font_bytes);
-    const scale = font.scaleForEm(size);
+    const scale = try font.scaleForEm(size);
     const glyph = font.characterToGlyphIndex(character);
-    const metrics = font.glyphMetrics(glyph, scale, scale);
+    const metrics = try font.glyphMetrics(glyph, scale, scale);
 
     //Pre-tesselating the edges
     const m_lines, const v_lines = try font.flattenEdges(gpa, glyph, scale);

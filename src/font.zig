@@ -12,7 +12,7 @@ pub const Font = struct {
     tables: [Tables.count()][]const u8,
     index_map: u32,
 
-    pub fn load(bytes: []const u8) FontError!Font {
+    pub fn load(bytes: []const u8) LoadError!Font {
         var table_offsets: [Tables.count()]u32 = @splat(0);
         var table_lengths: [Tables.count()]u32 = @splat(0);
 
@@ -53,12 +53,12 @@ pub const Font = struct {
             var temp_tables = table_offsets;
             std.mem.sort(u32, &temp_tables, {}, std.sort.asc(u32));
 
-            if (temp_tables[0] < tables_bytes_start) return error.CorruptedFile;
-            if (temp_tables[temp_tables.len - 1] >= bytes.len) return error.CorruptedFile;
+            if (temp_tables[0] < tables_bytes_start) return error.CorruptedData;
+            if (temp_tables[temp_tables.len - 1] >= bytes.len) return error.CorruptedData;
 
             for (1..temp_tables.len) |i| {
                 if (temp_tables[i] == temp_tables[i - 1]) {
-                    return error.CorruptedFile;
+                    return error.CorruptedData;
                 }
             }
 
@@ -69,15 +69,15 @@ pub const Font = struct {
                         end = temp_tables[i + 1];
                     }
                 }
-                if (end - offset < length) return error.CorruptedFile;
+                if (end - offset < length) return error.CorruptedData;
                 t.* = bytes[offset .. offset + length];
             }
         }
 
         // Fixed size tables check
         // TODO: Min required size check
-        if (tables[Tables.head.int()].len != 54) return error.CorruptedFile;
-        if (tables[Tables.hhea.int()].len != 36) return error.CorruptedFile;
+        if (tables[Tables.head.int()].len != 54) return error.CorruptedData;
+        if (tables[Tables.hhea.int()].len != 36) return error.CorruptedData;
 
         // Prefetch the index map
         const cmap = tables[Tables.cmap.int()];
@@ -92,17 +92,21 @@ pub const Font = struct {
                 i -= 1;
                 const encoding_record = 4 + 8 * i;
                 const platform_id = readInt(u16, cmap[encoding_record..][0..2]);
+                const platform_specific_id = readInt(u16, cmap[encoding_record + 2 ..][0..2]);
+                const index_map_offset = readInt(u32, cmap[encoding_record + 4 ..][0..4]);
+
                 switch (platform_id) {
-                    @backingInt(PlatformId.microsoft) => switch (readInt(u16, cmap[encoding_record + 2 ..][0..2])) {
-                        @backingInt(MicrosoftEncodingId.unicode_bmp),
-                        @backingInt(MicrosoftEncodingId.unicode_full),
-                        => {
-                            break :im readInt(u32, cmap[encoding_record + 4 ..][0..4]);
+                    @backingInt(PlatformId.microsoft) => switch (platform_specific_id) {
+                        1, 10 => {
+                            break :im index_map_offset;
                         },
                         else => continue,
                     },
-                    @backingInt(PlatformId.unicode) => {
-                        break :im readInt(u32, cmap[encoding_record + 4 ..][0..4]);
+                    @backingInt(PlatformId.unicode) => switch (platform_specific_id) {
+                        0, 1, 3, 4 => {
+                            break :im index_map_offset;
+                        },
+                        else => continue,
                     },
                     else => continue,
                 }
@@ -110,7 +114,7 @@ pub const Font = struct {
             return error.IndexMapMissing;
         };
 
-        if (index_map >= cmap.len) return error.CorruptedFile;
+        if (index_map >= cmap.len) return error.CorruptedData;
 
         return .{
             .tables = tables,
@@ -118,8 +122,8 @@ pub const Font = struct {
         };
     }
 
-    pub fn rasterize(f: *const Font, gpa: Allocator, areas: []f32, flags: []u8, safe_width: u32, glyph: i32, scale_x: f32, scale_y: f32) FontError!struct { []u8, GlyphMetrics } {
-        const metrics = f.glyphMetrics(glyph, scale_x, scale_y);
+    pub fn rasterize(f: *const Font, gpa: Allocator, areas: []f32, flags: []u8, safe_width: u32, glyph: i32, scale_x: f32, scale_y: f32) !struct { []u8, GlyphMetrics } {
+        const metrics = try f.glyphMetrics(glyph, scale_x, scale_y);
 
         const m_lines, const v_lines = try f.flattenEdges(gpa, glyph, @min(scale_x, scale_y));
         defer gpa.free(m_lines);
@@ -136,7 +140,7 @@ pub const Font = struct {
 
     /// Simple to use but not recommended (allocates a lot).
     /// Please refer to the example provided in the lib repo.
-    pub fn rasterizeSimple(f: *const Font, gpa: Allocator, codepoint: u21, scale_x: f32, scale_y: f32) FontError!struct { []u8, GlyphMetrics } {
+    pub fn rasterizeSimple(f: *const Font, gpa: Allocator, codepoint: u21, scale_x: f32, scale_y: f32) !struct { []u8, GlyphMetrics } {
         const glyph = f.characterToGlyphIndex(codepoint);
         const metrics = f.glyphMetrics(glyph, scale_x, scale_y);
 
@@ -157,7 +161,7 @@ pub const Font = struct {
         return .{ bitmap, metrics };
     }
 
-    pub fn flattenEdges(f: *const Font, gpa: Allocator, glyph: i32, scale: f32) FontError!struct { []Edge, []Edge } {
+    pub fn flattenEdges(f: *const Font, gpa: Allocator, glyph: i32, scale: f32) !struct { []Edge, []Edge } {
         const box = Glyph.glyphBox(f, glyph) orelse Box.empty;
 
         const vertices = try Glyph.glyphShape(f, gpa, glyph);
@@ -176,7 +180,7 @@ pub const Font = struct {
     }
 
     pub fn allocateProcessingBuffers(f: *const Font, gpa: Allocator, scale_x: f32, scale_y: f32) !struct { []f32, []u8, u32 } {
-        const box = Metrics.maxBox(f);
+        const box = try Metrics.maxBox(f);
 
         const xmin: f32 = @as(f32, @floatFromInt(box.x0)) * scale_x;
         const ymin: f32 = @as(f32, @floatFromInt(box.y0)) * scale_y;
@@ -194,7 +198,7 @@ pub const Font = struct {
         return .{ areas, flags, width + 3 };
     }
 
-    pub fn glyphMetrics(f: *const Font, glyph: i32, scale_x: f32, scale_y: f32) GlyphMetrics {
+    pub fn glyphMetrics(f: *const Font, glyph: i32, scale_x: f32, scale_y: f32) !GlyphMetrics {
         const box = Glyph.glyphBox(f, glyph) orelse Box.empty;
 
         const xmin: f32 = @as(f32, @floatFromInt(box.x0)) * scale_x;
@@ -209,7 +213,7 @@ pub const Font = struct {
         const width: u32 = @ceil(@as(f32, @floatFromInt(box.x1 - box.x0)) * scale_x + offset_x);
         const height: u32 = @ceil(@as(f32, @floatFromInt(box.y1 - box.y0)) * scale_y + offset_y);
 
-        const hmetrics = f.glyphHorizontalMetrics(glyph, scale_x);
+        const hmetrics = try f.glyphHorizontalMetrics(glyph, scale_x);
 
         return .{
             .scale_x = scale_x,
@@ -224,16 +228,16 @@ pub const Font = struct {
         };
     }
 
-    pub fn glyphHorizontalMetrics(f: *const Font, glyph: i32, scale: f32) HMetrics {
-        const m = Metrics.glyphHorizontalMetrics(f, glyph);
+    pub fn glyphHorizontalMetrics(f: *const Font, glyph: i32, scale: f32) !HMetrics {
+        const m = try Metrics.glyphHorizontalMetrics(f, @intCast(glyph));
         return .{
             .advance_width = @round(@as(f32, @floatFromInt(m.advance_width)) * scale),
             .left_side_bearing = @round(@as(f32, @floatFromInt(m.left_side_bearing)) * scale),
         };
     }
 
-    pub fn verticalMetrics(f: *const Font, scale: f32) VMetrics {
-        const m = Metrics.verticalMetrics(f);
+    pub fn verticalMetrics(f: *const Font, scale: f32) !VMetrics {
+        const m = try Metrics.verticalMetrics(f);
         return .{
             .ascent = @round(@as(f32, @floatFromInt(m.ascent)) * scale),
             .descent = @round(@as(f32, @floatFromInt(m.descent)) * scale),
@@ -241,13 +245,13 @@ pub const Font = struct {
         };
     }
 
-    pub fn scaleForEm(f: *const Font, pixels: f32) f32 {
-        const unit_per_em: f32 = Metrics.unitPerEm(f);
-        return pixels / unit_per_em;
+    pub fn scaleForEm(f: *const Font, pixels: f32) !f32 {
+        const unit: f32 = @floatFromInt(try Metrics.unitsPerEm(f));
+        return pixels / unit;
     }
 
-    pub fn scaleForPixelHeight(f: *const Font, height: f32) f32 {
-        const vm = Metrics.verticalMetrics(f);
+    pub fn scaleForPixelHeight(f: *const Font, height: f32) !f32 {
+        const vm = try Metrics.verticalMetrics(f);
         const fheight: f32 = @floatFromInt(vm.ascent - vm.descent);
         return height / fheight;
     }
@@ -305,7 +309,7 @@ pub const VMetrics = struct {
 };
 
 pub const HMetrics = struct {
-    advance_width: i16,
+    advance_width: u16,
     left_side_bearing: i16,
 };
 
@@ -365,16 +369,9 @@ const PlatformId = enum(u16) {
     microsoft = 3,
 };
 
-const MicrosoftEncodingId = enum(u16) {
-    symbol = 0,
-    unicode_bmp = 1,
-    shiftjis = 2,
-    unicode_full = 10,
-};
-
-const FontError = error{
+pub const LoadError = error{
     EndOfStream,
     MissingRequiredTable,
     IndexMapMissing,
-    CorruptedFile,
-} || Allocator.Error;
+    CorruptedData,
+};

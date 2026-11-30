@@ -23,8 +23,8 @@ pub fn main(init: std.process.Init) !void {
 
         const font = try Font.load(font_bytes);
 
-        const scale_big = font.scaleForPixelHeight(200);
-        const vmetrics_big = font.verticalMetrics(scale_big);
+        const scale_big = try font.scaleForPixelHeight(200);
+        const vmetrics_big = try font.verticalMetrics(scale_big);
         const areas, const flags, const safe_width = try font.allocateProcessingBuffers(gpa, scale_big, scale_big);
         defer gpa.free(areas);
         defer gpa.free(flags);
