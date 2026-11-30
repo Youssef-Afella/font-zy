@@ -42,6 +42,10 @@ pub fn main(init: std.process.Init) !void {
         }
     }
 
+    //TODO: Remove this
+    try dumpPGM(init.io, bitmap, width, height, "title-splash.pgm");
+    if (true) return;
+
     y += 170;
     x = 50;
 

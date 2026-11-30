@@ -1,7 +1,8 @@
 const Font = @import("../font.zig").Font;
+const Tables = @import("../font.zig").Tables;
 
 pub fn characterToGlyphIndex(f: *const Font, codepoint: u21) i32 {
-    const bytes = f.font_bytes[f.index_map..];
+    const bytes = f.tables[Tables.cmap.int()][f.index_map..];
     const format = readInt(u16, bytes[0..2]);
     switch (format) {
         0 => {

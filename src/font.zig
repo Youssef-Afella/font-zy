@@ -9,18 +9,18 @@ const Geom = @import("geom.zig");
 pub const Raster = @import("raster.zig").Raster;
 
 pub const Font = struct {
-    font_bytes: []const u8,
-    table_offsets: [Tables.count()]u32,
+    tables: [Tables.count()][]const u8,
     index_map: u32,
-    glyphs_len: u32,
 
     pub fn load(bytes: []const u8) FontError!Font {
         var table_offsets: [Tables.count()]u32 = @splat(0);
+        var table_lengths: [Tables.count()]u32 = @splat(0);
+
         if (bytes.len < 6) return error.EndOfStream;
+        const tables_len = @as(usize, readInt(u16, bytes[4..][0..2]));
 
-        const tables_len = readInt(u16, bytes[4..][0..2]);
-        if (12 + 16 * tables_len > bytes.len) return error.EndOfStream;
-
+        // Table offsets
+        if (12 + 16 * tables_len >= bytes.len) return error.EndOfStream;
         for (0..tables_len) |i| {
             const loc = 12 + 16 * i;
             const id: Tables = switch (readInt(u32, bytes[loc..][0..4])) {
@@ -30,11 +30,10 @@ pub const Font = struct {
                 Tables.glyf.tag() => .glyf,
                 Tables.hhea.tag() => .hhea,
                 Tables.hmtx.tag() => .hmtx,
-                Tables.maxp.tag() => .maxp,
-                Tables.kern.tag() => .kern,
                 else => continue,
             };
             table_offsets[id.int()] = readInt(u32, bytes[loc + 8 ..][0..4]);
+            table_lengths[id.int()] = readInt(u32, bytes[loc + 12 ..][0..4]);
         }
 
         if (table_offsets[Tables.cmap.int()] == 0) return error.MissingRequiredTable;
@@ -43,32 +42,67 @@ pub const Font = struct {
         if (table_offsets[Tables.glyf.int()] == 0) return error.MissingRequiredTable;
         if (table_offsets[Tables.hhea.int()] == 0) return error.MissingRequiredTable;
         if (table_offsets[Tables.hmtx.int()] == 0) return error.MissingRequiredTable;
-        if (table_offsets[Tables.maxp.int()] == 0) return error.MissingRequiredTable;
 
-        const maxp = table_offsets[Tables.maxp.int()];
-        const glyphs_len = readInt(u16, bytes[maxp + 4 ..][0..2]);
+        var tables: [Tables.count()][]const u8 = undefined;
+        { // Table data safety
+            // Forces offsets to be distinct and in a plausible range
+            // Then derives the maximum possible byte length of each table and compair it with the provided length in the font
+            // Does not garantee correct data inside tables but at least draws strict boundaries between them
+            const tables_bytes_start = 12 + 16 * tables_len;
 
-        const cmap = table_offsets[Tables.cmap.int()];
-        const cmap_tables_len = readInt(u16, bytes[cmap + 2 ..][0..2]);
+            var temp_tables = table_offsets;
+            std.mem.sort(u32, &temp_tables, {}, std.sort.asc(u32));
+
+            if (temp_tables[0] < tables_bytes_start) return error.CorruptedFile;
+            if (temp_tables[temp_tables.len - 1] >= bytes.len) return error.CorruptedFile;
+
+            for (1..temp_tables.len) |i| {
+                if (temp_tables[i] == temp_tables[i - 1]) {
+                    return error.CorruptedFile;
+                }
+            }
+
+            for (&tables, table_offsets, table_lengths) |*t, offset, length| {
+                var end = bytes.len;
+                for (0..temp_tables.len - 1) |i| {
+                    if (offset == temp_tables[i]) {
+                        end = temp_tables[i + 1];
+                    }
+                }
+                if (end - offset < length) return error.CorruptedFile;
+                t.* = bytes[offset .. offset + length];
+            }
+        }
+
+        // Fixed size tables check
+        // TODO: Min required size check
+        if (tables[Tables.head.int()].len != 54) return error.CorruptedFile;
+        if (tables[Tables.hhea.int()].len != 36) return error.CorruptedFile;
+
+        // Prefetch the index map
+        const cmap = tables[Tables.cmap.int()];
+        if (cmap.len < 4) return error.EndOfStream;
+        const cmap_tables_len = @as(usize, readInt(u16, cmap[2..][0..2]));
+
+        if (4 + 8 * cmap_tables_len > cmap.len) return error.EndOfStream;
 
         const index_map = im: {
             var i = cmap_tables_len;
-            while (true) {
+            while (i > 0) {
                 i -= 1;
-                if (i == 0) return error.IndexMapMissing;
-                const encoding_record = cmap + 4 + 8 * i;
-                const platform_id = readInt(u16, bytes[encoding_record..][0..2]);
+                const encoding_record = 4 + 8 * i;
+                const platform_id = readInt(u16, cmap[encoding_record..][0..2]);
                 switch (platform_id) {
-                    @backingInt(PlatformId.microsoft) => switch (readInt(u16, bytes[encoding_record + 2 ..][0..2])) {
+                    @backingInt(PlatformId.microsoft) => switch (readInt(u16, cmap[encoding_record + 2 ..][0..2])) {
                         @backingInt(MicrosoftEncodingId.unicode_bmp),
                         @backingInt(MicrosoftEncodingId.unicode_full),
                         => {
-                            break :im cmap + readInt(u32, bytes[encoding_record + 4 ..][0..4]);
+                            break :im readInt(u32, cmap[encoding_record + 4 ..][0..4]);
                         },
                         else => continue,
                     },
                     @backingInt(PlatformId.unicode) => {
-                        break :im cmap + readInt(u32, bytes[encoding_record + 4 ..][0..4]);
+                        break :im readInt(u32, cmap[encoding_record + 4 ..][0..4]);
                     },
                     else => continue,
                 }
@@ -76,11 +110,11 @@ pub const Font = struct {
             return error.IndexMapMissing;
         };
 
+        if (index_map >= cmap.len) return error.CorruptedFile;
+
         return .{
-            .table_offsets = table_offsets,
-            .font_bytes = bytes,
+            .tables = tables,
             .index_map = index_map,
-            .glyphs_len = glyphs_len,
         };
     }
 
@@ -308,8 +342,6 @@ pub const Tables = enum {
     glyf,
     hhea,
     hmtx,
-    kern,
-    maxp,
 
     pub fn count() usize {
         return @typeInfo(Tables).@"enum".field_names.len;
@@ -344,4 +376,5 @@ const FontError = error{
     EndOfStream,
     MissingRequiredTable,
     IndexMapMissing,
+    CorruptedFile,
 } || Allocator.Error;

@@ -8,7 +8,7 @@ const Vertex = @import("../font.zig").Vertex;
 
 pub fn glyphBox(f: *const Font, glyph: i32) ?Box {
     const offset = glyfOffset(f, glyph) orelse return null;
-    const bytes = f.font_bytes[offset..];
+    const bytes = f.tables[Tables.glyf.int()][offset..];
     return .{
         .x0 = readInt(i16, bytes[2..][0..2]),
         .y1 = -readInt(i16, bytes[4..][0..2]),
@@ -19,7 +19,7 @@ pub fn glyphBox(f: *const Font, glyph: i32) ?Box {
 
 pub fn glyphShape(f: *const Font, gpa: Allocator, glyph: i32) ![]Vertex {
     const offset = glyfOffset(f, glyph) orelse return &.{};
-    const bytes = f.font_bytes[offset..];
+    const bytes = f.tables[Tables.glyf.int()][offset..];
 
     var vertices: std.ArrayList(Vertex) = .empty;
     defer vertices.deinit(gpa);
@@ -239,22 +239,18 @@ fn closeShape(vertices: []Vertex, vertices_len_start: u32, was_off: bool, start_
 }
 
 fn glyfOffset(f: *const Font, glyph: i32) ?u32 {
-    const bytes = f.font_bytes;
     const glyph_index: usize = @intCast(glyph);
 
-    if (glyph_index >= f.glyphs_len) return null;
-
-    const glyf = f.table_offsets[Tables.glyf.int()];
-    const loca = f.table_offsets[Tables.loca.int()];
-    const head = f.table_offsets[Tables.head.int()];
-    const index_to_loc_format = readInt(u16, bytes[head + 50 ..][0..2]);
+    const loca = f.tables[Tables.loca.int()];
+    const head = f.tables[Tables.head.int()];
+    const index_to_loc_format = readInt(u16, head[50..][0..2]);
 
     const g1, const g2 = if (index_to_loc_format == 0) .{
-        glyf + @as(u32, readInt(u16, bytes[loca + glyph_index * 2 ..][0..2])) * 2,
-        glyf + @as(u32, readInt(u16, bytes[loca + glyph_index * 2 + 2 ..][0..2])) * 2,
+        @as(u32, readInt(u16, loca[glyph_index * 2 ..][0..2])) * 2,
+        @as(u32, readInt(u16, loca[glyph_index * 2 + 2 ..][0..2])) * 2,
     } else .{
-        glyf + readInt(u32, bytes[loca + glyph_index * 4 ..][0..4]),
-        glyf + readInt(u32, bytes[loca + glyph_index * 4 + 4 ..][0..4]),
+        readInt(u32, loca[glyph_index * 4 ..][0..4]),
+        readInt(u32, loca[glyph_index * 4 + 4 ..][0..4]),
     };
 
     if (g1 == g2) return null;
