@@ -5,7 +5,7 @@ const Font = @import("font-zy").Font;
 pub fn main(init: std.process.Init) !void {
     const gpa = init.gpa;
 
-    const big = "FONT-ZY";
+    const big = "FONT-ZYΔن";
     const small = "Blazing fast font renderer!";
 
     const width = 1200;
@@ -19,6 +19,7 @@ pub fn main(init: std.process.Init) !void {
 
     {
         const font_bytes = try std.Io.Dir.cwd().readFileAlloc(init.io, "fonts/JetBrainsMono/JetBrainsMono-Bold.ttf", gpa, .limited(10 * 1024 * 1024));
+        //const font_bytes = try std.Io.Dir.cwd().readFileAlloc(init.io, "fonts/Roboto/Roboto-Regular.ttf", gpa, .limited(10 * 1024 * 1024));
         defer gpa.free(font_bytes);
 
         const font = try Font.load(font_bytes);

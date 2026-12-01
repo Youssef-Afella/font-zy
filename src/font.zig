@@ -175,8 +175,8 @@ pub const Font = struct {
     }
 
     pub fn characterToGlyphIndex(f: *const Font, codepoint: u21) i32 {
-        const i = Cmap.characterToGlyphIndex(f, codepoint);
-        return if (i < 0) 0 else i;
+        const index = Cmap.characterToGlyphIndex(f, codepoint);
+        return if (index) |i| i else 0;
     }
 
     pub fn allocateProcessingBuffers(f: *const Font, gpa: Allocator, scale_x: f32, scale_y: f32) !struct { []f32, []u8, u32 } {

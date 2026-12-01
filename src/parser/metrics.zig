@@ -8,20 +8,20 @@ const LoadError = @import("../font.zig").LoadError;
 
 pub fn unitsPerEm(f: *const Font) LoadError!u16 {
     // head table size is guaranteed to be 54b
-    const bytes = f.tables[Tables.head.int()];
-    const v = readInt(u16, bytes[18..][0..2]);
+    const head = f.tables[Tables.head.int()];
+    const v = readInt(u16, head[18..][0..2]);
     if (v == 0) return error.CorruptedData;
     return v;
 }
 
 pub fn maxBox(f: *const Font) LoadError!Box {
     // head table size is guaranteed to be 54b
-    const bytes = f.tables[Tables.head.int()];
+    const head = f.tables[Tables.head.int()];
     const box: Box = .{
-        .x0 = readInt(i16, bytes[36..][0..2]),
-        .y0 = readInt(i16, bytes[38..][0..2]),
-        .x1 = readInt(i16, bytes[40..][0..2]),
-        .y1 = readInt(i16, bytes[42..][0..2]),
+        .x0 = readInt(i16, head[36..][0..2]),
+        .y0 = readInt(i16, head[38..][0..2]),
+        .x1 = readInt(i16, head[40..][0..2]),
+        .y1 = readInt(i16, head[42..][0..2]),
     };
 
     if (box.x1 < box.x0 or box.y1 < box.y0) return error.CorruptedData;
@@ -30,11 +30,11 @@ pub fn maxBox(f: *const Font) LoadError!Box {
 
 pub fn verticalMetrics(f: *const Font) LoadError!VMetrics {
     // hhea table size is guaranteed to be 36b
-    const bytes = f.tables[Tables.hhea.int()];
+    const hhea = f.tables[Tables.hhea.int()];
     const vmetrics: VMetrics = .{
-        .ascent = readInt(i16, bytes[4..][0..2]),
-        .descent = readInt(i16, bytes[6..][0..2]),
-        .line_gap = readInt(i16, bytes[8..][0..2]),
+        .ascent = readInt(i16, hhea[4..][0..2]),
+        .descent = readInt(i16, hhea[6..][0..2]),
+        .line_gap = readInt(i16, hhea[8..][0..2]),
     };
 
     if (vmetrics.ascent < vmetrics.descent) return error.CorruptedData;
