@@ -122,7 +122,7 @@ pub const Font = struct {
         };
     }
 
-    pub fn rasterize(f: *const Font, gpa: Allocator, areas: []f32, flags: []u8, safe_width: u32, glyph: i32, scale_x: f32, scale_y: f32) !struct { []u8, GlyphMetrics } {
+    pub fn rasterize(f: *const Font, gpa: Allocator, areas: []f32, flags: []u8, safe_width: u32, glyph: u16, scale_x: f32, scale_y: f32) !struct { []u8, GlyphMetrics } {
         const metrics = try f.glyphMetrics(glyph, scale_x, scale_y);
 
         const m_lines, const v_lines = try f.flattenEdges(gpa, glyph, @min(scale_x, scale_y));
@@ -141,7 +141,7 @@ pub const Font = struct {
     /// Simple to use but not recommended (allocates a lot).
     /// Please refer to the example provided in the lib repo.
     pub fn rasterizeSimple(f: *const Font, gpa: Allocator, codepoint: u21, scale_x: f32, scale_y: f32) !struct { []u8, GlyphMetrics } {
-        const glyph = f.characterToGlyphIndex(codepoint);
+        const glyph = f.codepointGlyphIndex(codepoint);
         const metrics = f.glyphMetrics(glyph, scale_x, scale_y);
 
         const m_lines, const v_lines = try f.flattenEdges(gpa, glyph, @min(scale_x, scale_y));
@@ -161,7 +161,7 @@ pub const Font = struct {
         return .{ bitmap, metrics };
     }
 
-    pub fn flattenEdges(f: *const Font, gpa: Allocator, glyph: i32, scale: f32) !struct { []Edge, []Edge } {
+    pub fn flattenEdges(f: *const Font, gpa: Allocator, glyph: u16, scale: f32) !struct { []Edge, []Edge } {
         const box = Glyph.glyphBox(f, glyph) orelse Box.empty;
 
         const vertices = try Glyph.glyphShape(f, gpa, glyph);
@@ -174,8 +174,8 @@ pub const Font = struct {
         return try Geom.getEdgeList(gpa, vertices, scale, box);
     }
 
-    pub fn characterToGlyphIndex(f: *const Font, codepoint: u21) i32 {
-        const index = Cmap.characterToGlyphIndex(f, codepoint);
+    pub fn codepointGlyphIndex(f: *const Font, codepoint: u21) u16 {
+        const index = Cmap.codepointGlyphIndex(f, codepoint);
         return if (index) |i| i else 0;
     }
 
@@ -198,7 +198,7 @@ pub const Font = struct {
         return .{ areas, flags, width + 3 };
     }
 
-    pub fn glyphMetrics(f: *const Font, glyph: i32, scale_x: f32, scale_y: f32) !GlyphMetrics {
+    pub fn glyphMetrics(f: *const Font, glyph: u16, scale_x: f32, scale_y: f32) !GlyphMetrics {
         const box = Glyph.glyphBox(f, glyph) orelse Box.empty;
 
         const xmin: f32 = @as(f32, @floatFromInt(box.x0)) * scale_x;
@@ -283,18 +283,18 @@ pub const Edge = struct {
 };
 
 pub const Vertex = struct {
+    t: Type,
     x: i16,
     y: i16,
     cx: i16,
     cy: i16,
     cx1: i16,
     cy1: i16,
-    type: Type,
 
     pub const Type = enum(u8) { vmove = 1, vline = 2, vquad = 3, vcubic = 4, _ };
 
-    pub fn set(v: *Vertex, ty: Type, x: i32, y: i32, cx: i32, cy: i32) void {
-        v.type = ty;
+    pub fn set(v: *Vertex, t: Type, x: i32, y: i32, cx: i32, cy: i32) void {
+        v.t = t;
         v.x = @intCast(x);
         v.y = @intCast(y);
         v.cx = @intCast(cx);
@@ -326,10 +326,10 @@ pub const GlyphMetrics = struct {
 };
 
 pub const Box = struct {
-    x0: i32,
-    y0: i32,
-    x1: i32,
-    y1: i32,
+    x0: i16,
+    y0: i16,
+    x1: i16,
+    y1: i16,
 
     pub const empty: Box = .{
         .x0 = 0,

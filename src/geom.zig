@@ -103,7 +103,7 @@ fn flattenCurves(gpa: Allocator, vertices: []const Vertex, max_area: f32) !FlatC
     var x: f32 = 0;
     var y: f32 = 0;
     for (vertices) |v| {
-        sw: switch (v.type) {
+        sw: switch (v.t) {
             .vmove => {
                 if (points.items.len > 0) {
                     try contour_lengths.append(gpa, @intCast(points.items.len - start));

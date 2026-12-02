@@ -5,7 +5,7 @@ const Font = @import("font-zy").Font;
 pub fn main(init: std.process.Init) !void {
     const gpa = init.gpa;
 
-    const big = "FONT-ZYΔن";
+    const big = "FONT-ZY";
     const small = "Blazing fast font renderer!";
 
     const width = 1200;
@@ -19,7 +19,6 @@ pub fn main(init: std.process.Init) !void {
 
     {
         const font_bytes = try std.Io.Dir.cwd().readFileAlloc(init.io, "fonts/JetBrainsMono/JetBrainsMono-Bold.ttf", gpa, .limited(10 * 1024 * 1024));
-        //const font_bytes = try std.Io.Dir.cwd().readFileAlloc(init.io, "fonts/Roboto/Roboto-Regular.ttf", gpa, .limited(10 * 1024 * 1024));
         defer gpa.free(font_bytes);
 
         const font = try Font.load(font_bytes);
@@ -32,7 +31,7 @@ pub fn main(init: std.process.Init) !void {
 
         var it_big = std.unicode.Utf8View.initComptime(big).iterator();
         while (it_big.nextCodepoint()) |codepoint| {
-            const glyph = font.characterToGlyphIndex(codepoint);
+            const glyph = font.codepointGlyphIndex(codepoint);
             const char_bitmap, const metrics = try font.rasterize(gpa, areas, flags, safe_width, glyph, scale_big, scale_big);
             defer gpa.free(char_bitmap);
 
@@ -43,10 +42,6 @@ pub fn main(init: std.process.Init) !void {
         }
     }
 
-    //TODO: Remove this
-    try dumpPGM(init.io, bitmap, width, height, "title-splash.pgm");
-    if (true) return;
-
     y += 170;
     x = 50;
 
@@ -56,15 +51,15 @@ pub fn main(init: std.process.Init) !void {
 
         const font = try Font.load(font_bytes);
 
-        const scale_small = font.scaleForPixelHeight(80);
-        const vmetrics_small = font.verticalMetrics(scale_small);
+        const scale_small = try font.scaleForPixelHeight(80);
+        const vmetrics_small = try font.verticalMetrics(scale_small);
         const areas, const flags, const safe_width = try font.allocateProcessingBuffers(gpa, scale_small, scale_small);
         defer gpa.free(areas);
         defer gpa.free(flags);
 
         var it_small = std.unicode.Utf8View.initComptime(small).iterator();
         while (it_small.nextCodepoint()) |codepoint| {
-            const glyph = font.characterToGlyphIndex(codepoint);
+            const glyph = font.codepointGlyphIndex(codepoint);
             const char_bitmap, const metrics = try font.rasterize(gpa, areas, flags, safe_width, glyph, scale_small, scale_small);
             defer gpa.free(char_bitmap);
 

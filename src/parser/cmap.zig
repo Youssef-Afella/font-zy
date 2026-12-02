@@ -1,9 +1,7 @@
 const Font = @import("../font.zig").Font;
 const Tables = @import("../font.zig").Tables;
-//TODO: delete this
-const std = @import("std");
 
-pub fn characterToGlyphIndex(f: *const Font, codepoint: u21) ?u31 {
+pub fn codepointGlyphIndex(f: *const Font, codepoint: u21) ?u16 {
     const bytes = f.tables[Tables.cmap.int()][f.index_map..];
     if (bytes.len < 2) return null;
 
@@ -38,10 +36,6 @@ pub fn characterToGlyphIndex(f: *const Font, codepoint: u21) ?u31 {
 
                 // Testing the final value
                 if (codepoint > readInt(u16, bytes[14 + tail * 2 ..][0..2])) return null;
-                if (tail != 0) {
-                    // Checking also against the previous segement
-                    if (codepoint <= readInt(u16, bytes[14 + (tail - 1) * 2 ..][0..2])) return null;
-                }
                 break :blk tail;
             };
 
@@ -86,15 +80,15 @@ pub fn characterToGlyphIndex(f: *const Font, codepoint: u21) ?u31 {
             while (head < tail) {
                 const mid = head + ((tail - head) >> 1);
                 const off = 16 + mid * 12;
-                const start_char = readInt(u32, bytes[off..][0..4]);
-                const end_char = readInt(u32, bytes[off + 4 ..][0..4]);
+                const start_char = readInt(u32, bytes[@truncate(off)..][0..4]);
+                const end_char = readInt(u32, bytes[@truncate(off + 4)..][0..4]);
                 if (codepoint < start_char) {
                     tail = mid;
                 } else if (codepoint > end_char) {
                     head = mid + 1;
                 } else {
-                    const start_glyph: u64 = readInt(u32, bytes[off + 8 ..][0..4]);
-                    return @truncate(start_glyph + if (format == 12) codepoint - start_char else 0);
+                    const start_glyph: u64 = readInt(u32, bytes[@truncate(off + 8)..][0..4]);
+                    return @truncate(start_glyph + if (format == 12) @as(u64, codepoint) - @as(u64, start_char) else 0);
                 }
             }
             return null;

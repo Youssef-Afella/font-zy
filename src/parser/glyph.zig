@@ -6,90 +6,115 @@ const Tables = @import("../font.zig").Tables;
 const Box = @import("../font.zig").Box;
 const Vertex = @import("../font.zig").Vertex;
 
-pub fn glyphBox(f: *const Font, glyph: i32) ?Box {
-    const offset = glyfOffset(f, glyph) orelse return null;
-    const bytes = f.tables[Tables.glyf.int()][offset..];
+pub fn glyphBox(f: *const Font, glyph: u16) ?Box {
+    const glyf = f.tables[Tables.glyf.int()];
+    const offset = glyphOffset(f, glyph) orelse return null;
+    if (glyf.len < offset + 10) return null;
+
     return .{
-        .x0 = readInt(i16, bytes[2..][0..2]),
-        .y1 = -readInt(i16, bytes[4..][0..2]),
-        .x1 = readInt(i16, bytes[6..][0..2]),
-        .y0 = -readInt(i16, bytes[8..][0..2]),
+        .x0 = readInt(i16, glyf[offset + 2 ..][0..2]),
+        .y1 = -readInt(i16, glyf[offset + 4 ..][0..2]),
+        .x1 = readInt(i16, glyf[offset + 6 ..][0..2]),
+        .y0 = -readInt(i16, glyf[offset + 8 ..][0..2]),
     };
 }
 
-pub fn glyphShape(f: *const Font, gpa: Allocator, glyph: i32) ![]Vertex {
-    const offset = glyfOffset(f, glyph) orelse return &.{};
-    const bytes = f.tables[Tables.glyf.int()][offset..];
+pub fn glyphShape(f: *const Font, gpa: Allocator, glyph: u16) ![]Vertex {
+    const glyf = f.tables[Tables.glyf.int()];
+    const offset: u64 = glyphOffset(f, glyph) orelse return &.{};
+    if (glyf.len < offset + 2) return &.{};
+
+    const bytes = glyf[@truncate(offset)..];
+    const n_contours_signed = readInt(i16, bytes[0..2]);
 
     var vertices: std.ArrayList(Vertex) = .empty;
     defer vertices.deinit(gpa);
 
-    const n_contours_signed = readInt(i16, bytes[0..2]);
-
     if (n_contours_signed > 0) {
-        const n_contours: u16 = @intCast(n_contours_signed);
-        const ins: i32 = readInt(u16, bytes[10 + n_contours * 2 ..][0..2]);
-        var points: u32 = @intCast(10 + @as(i64, n_contours) * 2 + 2 + ins);
+        const n_contours: u32 = @intCast(n_contours_signed);
+        if (bytes.len < 10 + n_contours * 2 + 2) return &.{};
 
-        const n: u32 = 1 + readInt(u16, bytes[10 + n_contours * 2 - 2 ..][0..2]);
+        { // Checking if the end points are strictly increasing
+            var last = readInt(u16, bytes[10..][0..2]);
+            for (1..n_contours) |i| {
+                const current = readInt(u16, bytes[10 + i * 2 ..][0..2]);
+                if (last >= current) return &.{};
+                last = current;
+            }
+        }
 
-        const m: u32 = n + 2 * n_contours;
-        try vertices.resize(gpa, m);
+        const n_points: u32 = 1 + readInt(u16, bytes[10 + n_contours * 2 - 2 ..][0..2]);
+        const n_instructions: u32 = readInt(u16, bytes[10 + n_contours * 2 ..][0..2]);
+
+        // A loose bound on how many vertices we might need
+        try vertices.resize(gpa, n_points + 2 * n_contours);
+
+        var pointer: u32 = 10 + n_contours * 2 + 2 + n_instructions;
+        { // Flags gathering
+            var i: u32 = 0;
+            while (i < n_points) {
+                if (pointer >= bytes.len) return &.{};
+                const flags = bytes[pointer];
+                pointer += 1;
+
+                var repeat: u32 = 1;
+                if ((flags & 8) != 0) {
+                    if (pointer >= bytes.len) return &.{};
+                    repeat += bytes[pointer];
+                    pointer += 1;
+                }
+                if (repeat > n_points - i) return &.{}; // Safety check before repeating
+
+                for (0..repeat) |_| {
+                    vertices.items[i].t = @fromBackingInt(flags);
+                    i += 1;
+                }
+            }
+        }
+
+        var coords = pointer; // Should point at the start of the x coords array
+
+        { // X coords
+            var x: i32 = 0;
+            for (0..n_points) |i| {
+                const flags = @backingInt(vertices.items[i].t);
+                if ((flags & 2) != 0) {
+                    if (bytes.len < coords + 1) return &.{};
+                    const dx: i16 = bytes[coords];
+                    coords += 1;
+                    x += if ((flags & 16) != 0) dx else -dx;
+                } else {
+                    if ((flags & 16) == 0) {
+                        if (bytes.len < coords + 2) return &.{};
+                        x += readInt(i16, bytes[coords..][0..2]);
+                        coords += 2;
+                    }
+                }
+                vertices.items[i].x = @truncate(x);
+            }
+        }
+
+        { // Y coords
+            var y: i32 = 0;
+            for (0..n_points) |i| {
+                const flags = @backingInt(vertices.items[i].t);
+                if ((flags & 4) != 0) {
+                    if (bytes.len < coords + 1) return &.{};
+                    const dy: i16 = bytes[coords];
+                    coords += 1;
+                    y += if ((flags & 32) != 0) dy else -dy;
+                } else {
+                    if ((flags & 32) == 0) {
+                        if (bytes.len < coords + 2) return &.{};
+                        y += readInt(i16, bytes[coords..][0..2]);
+                        coords += 2;
+                    }
+                }
+                vertices.items[i].y = @truncate(y);
+            }
+        }
 
         var next_move: i32 = 0;
-        var flagcount: u8 = 0;
-
-        const off: u32 = m - n;
-
-        {
-            var flags: u8 = 0;
-            for (0..n) |i| {
-                if (flagcount == 0) {
-                    flags = bytes[points];
-                    points += 1;
-                    if ((flags & 8) != 0) {
-                        flagcount = bytes[points];
-                        points += 1;
-                    }
-                } else {
-                    flagcount -= 1;
-                }
-                vertices.items[off + i].type = @fromBackingInt(@intCast(flags));
-            }
-        }
-
-        var x: i32 = 0;
-        for (0..n) |i| {
-            const flags = @backingInt(vertices.items[off + i].type);
-            if ((flags & 2) != 0) {
-                const dx: i16 = bytes[points];
-                points += 1;
-                x += if ((flags & 16) != 0) dx else -dx;
-            } else {
-                if ((flags & 16) == 0) {
-                    x += readInt(i16, bytes[points..][0..2]);
-                    points += 2;
-                }
-            }
-            vertices.items[off + i].x = @intCast(x);
-        }
-
-        var y: i32 = 0;
-        for (0..n) |i| {
-            const flags = @backingInt(vertices.items[off + i].type);
-            if ((flags & 4) != 0) {
-                const dy: i16 = bytes[points];
-                points += 1;
-                y += if ((flags & 32) != 0) dy else -dy;
-            } else {
-                if ((flags & 32) == 0) {
-                    y += readInt(i16, bytes[points..][0..2]);
-                    points += 2;
-                }
-            }
-            vertices.items[off + i].y = @intCast(y);
-        }
-
         var num_vertices: u32 = 0;
         var sx: i32 = 0;
         var sy: i32 = 0;
@@ -102,10 +127,10 @@ pub fn glyphShape(f: *const Font, gpa: Allocator, glyph: i32) ![]Vertex {
         var start_off: bool = false;
         var was_off: bool = false;
 
-        while (i < n) : (i += 1) {
-            const flags = @backingInt(vertices.items[off + i].type);
-            x = @intCast(vertices.items[off + i].x);
-            y = @intCast(vertices.items[off + i].y);
+        while (i < n_points) : (i += 1) {
+            const flags = @backingInt(vertices.items[i].t);
+            const x: i32 = @intCast(vertices.items[i].x);
+            const y: i32 = @intCast(vertices.items[i].y);
 
             if (next_move == i) {
                 if (i != 0)
@@ -115,12 +140,12 @@ pub fn glyphShape(f: *const Font, gpa: Allocator, glyph: i32) ![]Vertex {
                 if (start_off) {
                     scx = x;
                     scy = y;
-                    if ((@backingInt(vertices.items[off + i + 1].type) & 1) == 0) {
-                        sx = (x + vertices.items[off + i + 1].x) >> 1;
-                        sy = (y + vertices.items[off + i + 1].y) >> 1;
+                    if ((@backingInt(vertices.items[i + 1].t) & 1) == 0) {
+                        sx = (x + vertices.items[i + 1].x) >> 1;
+                        sy = (y + vertices.items[i + 1].y) >> 1;
                     } else {
-                        sx = vertices.items[off + i + 1].x;
-                        sy = vertices.items[off + i + 1].y;
+                        sx = vertices.items[i + 1].x;
+                        sy = vertices.items[i + 1].y;
                         i += 1;
                     }
                 } else {
@@ -160,7 +185,7 @@ pub fn glyphShape(f: *const Font, gpa: Allocator, glyph: i32) ![]Vertex {
             var mtx: [6]f32 = .{ 1, 0, 0, 1, 0, 0 };
 
             const flags = readCursor(u16, bytes, &comp);
-            const gidx: i32 = @intCast(readCursor(u16, bytes, &comp));
+            const gidx = readCursor(u16, bytes, &comp);
 
             if ((flags & 2) != 0) {
                 if ((flags & 1) != 0) {
@@ -238,22 +263,28 @@ fn closeShape(vertices: []Vertex, vertices_len_start: u32, was_off: bool, start_
     return vertices_len;
 }
 
-fn glyfOffset(f: *const Font, glyph: i32) ?u32 {
-    const glyph_index: usize = @intCast(glyph);
+fn glyphOffset(f: *const Font, glyph: u16) ?u32 {
+    // head table size is guaranteed to be 54b
+    const head = f.tables[Tables.head.int()];
+    const index_to_loc_format = readInt(i16, head[50..][0..2]);
+    if (index_to_loc_format != 0 and index_to_loc_format != 1) return null;
 
     const loca = f.tables[Tables.loca.int()];
-    const head = f.tables[Tables.head.int()];
-    const index_to_loc_format = readInt(u16, head[50..][0..2]);
+    var g1: u32, var g2: u32 = .{ undefined, undefined };
 
-    const g1, const g2 = if (index_to_loc_format == 0) .{
-        @as(u32, readInt(u16, loca[glyph_index * 2 ..][0..2])) * 2,
-        @as(u32, readInt(u16, loca[glyph_index * 2 + 2 ..][0..2])) * 2,
-    } else .{
-        readInt(u32, loca[glyph_index * 4 ..][0..4]),
-        readInt(u32, loca[glyph_index * 4 + 4 ..][0..4]),
-    };
+    // We compair the current offset with the next offset to know if the glyph data is empty
+    const g: u32 = glyph;
+    if (index_to_loc_format == 0) {
+        if (loca.len < g * 2 + 4) return null;
+        g1 = @as(u32, readInt(u16, loca[g * 2 ..][0..2])) * 2;
+        g2 = @as(u32, readInt(u16, loca[g * 2 + 2 ..][0..2])) * 2;
+    } else {
+        if (loca.len < g * 4 + 8) return null;
+        g1 = readInt(u32, loca[g * 4 ..][0..4]);
+        g2 = readInt(u32, loca[g * 4 + 4 ..][0..4]);
+    }
 
-    if (g1 == g2) return null;
+    if (g1 >= g2) return null;
     return g1;
 }
 
