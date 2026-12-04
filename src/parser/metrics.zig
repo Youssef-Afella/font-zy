@@ -23,9 +23,7 @@ pub fn maxBox(f: *const Font) LoadError!Box {
         .x1 = readInt(i16, head[40..][0..2]),
         .y1 = readInt(i16, head[42..][0..2]),
     };
-
-    if (box.x1 < box.x0 or box.y1 < box.y0) return error.CorruptedData;
-    return box;
+    return if (box.x1 < box.x0 or box.y1 < box.y0) error.CorruptedData else box;
 }
 
 pub fn verticalMetrics(f: *const Font) LoadError!VMetrics {
@@ -41,14 +39,14 @@ pub fn verticalMetrics(f: *const Font) LoadError!VMetrics {
     return vmetrics;
 }
 
-pub fn glyphHorizontalMetrics(f: *const Font, glyph: u32) LoadError!HMetrics {
+pub fn glyphHorizontalMetrics(f: *const Font, glyph: u16) LoadError!HMetrics {
     // hhea table size is guaranteed to be 36b
     const hhea = f.tables[Tables.hhea.int()];
-    const n: usize = readInt(u16, hhea[34..][0..2]);
+    const n: u32 = readInt(u16, hhea[34..][0..2]);
     if (n == 0) return error.CorruptedData;
 
     const hmtx = f.tables[Tables.hmtx.int()];
-    const g: usize = glyph;
+    const g: u32 = glyph;
 
     if (g < n) {
         const off = 4 * g;

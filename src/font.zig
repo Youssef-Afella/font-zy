@@ -17,7 +17,7 @@ pub const Font = struct {
         var table_lengths: [Tables.count()]u32 = @splat(0);
 
         if (bytes.len < 6) return error.EndOfStream;
-        const tables_len = @as(usize, readInt(u16, bytes[4..][0..2]));
+        const tables_len: u32 = readInt(u16, bytes[4..][0..2]);
 
         // Table offsets
         if (12 + 16 * tables_len >= bytes.len) return error.EndOfStream;
@@ -82,7 +82,7 @@ pub const Font = struct {
         // Prefetch the index map
         const cmap = tables[Tables.cmap.int()];
         if (cmap.len < 4) return error.EndOfStream;
-        const cmap_tables_len = @as(usize, readInt(u16, cmap[2..][0..2]));
+        const cmap_tables_len: u32 = readInt(u16, cmap[2..][0..2]);
 
         if (4 + 8 * cmap_tables_len > cmap.len) return error.EndOfStream;
 
@@ -131,7 +131,7 @@ pub const Font = struct {
 
         const bitmap = try gpa.alloc(u8, metrics.width * metrics.height);
 
-        var raster = Raster.init(bitmap, areas, flags, metrics.width, metrics.height, safe_width);
+        const raster = Raster.init(bitmap, areas, flags, metrics.width, metrics.height, safe_width);
         raster.draw(m_lines, v_lines, metrics.scale_x, metrics.scale_y, metrics.offset_x, metrics.offset_y);
         raster.fill();
 
@@ -142,7 +142,7 @@ pub const Font = struct {
     /// Please refer to the example provided in the lib repo.
     pub fn rasterizeSimple(f: *const Font, gpa: Allocator, codepoint: u21, scale_x: f32, scale_y: f32) !struct { []u8, GlyphMetrics } {
         const glyph = f.codepointGlyphIndex(codepoint);
-        const metrics = f.glyphMetrics(glyph, scale_x, scale_y);
+        const metrics = try f.glyphMetrics(glyph, scale_x, scale_y);
 
         const m_lines, const v_lines = try f.flattenEdges(gpa, glyph, @min(scale_x, scale_y));
         defer gpa.free(m_lines);
@@ -228,8 +228,8 @@ pub const Font = struct {
         };
     }
 
-    pub fn glyphHorizontalMetrics(f: *const Font, glyph: i32, scale: f32) !HMetrics {
-        const m = try Metrics.glyphHorizontalMetrics(f, @intCast(glyph));
+    pub fn glyphHorizontalMetrics(f: *const Font, glyph: u16, scale: f32) !HMetrics {
+        const m = try Metrics.glyphHorizontalMetrics(f, glyph);
         return .{
             .advance_width = @round(@as(f32, @floatFromInt(m.advance_width)) * scale),
             .left_side_bearing = @round(@as(f32, @floatFromInt(m.left_side_bearing)) * scale),
@@ -258,12 +258,6 @@ pub const Font = struct {
 };
 
 // Utility Functions
-pub inline fn readCursor(comptime T: type, bytes: []const u8, cursor: *u32) T {
-    const start = cursor.*;
-    const result = readInt(T, bytes[start..][0..@sizeOf(T)]);
-    cursor.* = start + @sizeOf(T);
-    return result;
-}
 pub inline fn readInt(comptime T: type, buffer: *const [@divExact(@typeInfo(T).int.bits, 8)]u8) T {
     const v: T = @bitCast(buffer.*);
     return @byteSwap(v);
@@ -288,10 +282,8 @@ pub const Vertex = struct {
     y: i16,
     cx: i16,
     cy: i16,
-    cx1: i16,
-    cy1: i16,
 
-    pub const Type = enum(u8) { vmove = 1, vline = 2, vquad = 3, vcubic = 4, _ };
+    pub const Type = enum(u8) { vmove = 1, vline = 2, vquad = 3, _ };
 
     pub fn set(v: *Vertex, t: Type, x: i32, y: i32, cx: i32, cy: i32) void {
         v.t = t;

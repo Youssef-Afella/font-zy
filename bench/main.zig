@@ -48,7 +48,7 @@ pub fn main(init: std.process.Init) !void {
     defer gpa.free(flags);
     defer gpa.free(bitmap);
 
-    var raster = Raster.init(bitmap, areas, flags, metrics.width, metrics.height, safe_width);
+    const raster = Raster.init(bitmap, areas, flags, metrics.width, metrics.height, safe_width);
 
     // Benchmark ---------------------------------------------------------------------
     // Steps timed here are : Edges transform, Zeroing, Rasterizing, Accumulation

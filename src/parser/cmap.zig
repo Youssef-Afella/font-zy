@@ -17,13 +17,13 @@ pub fn codepointGlyphIndex(f: *const Font, codepoint: u21) ?u16 {
             if (codepoint > 0xFFFF) return null;
             if (bytes.len < 14) return null;
 
-            const seg_count: usize = readInt(u16, bytes[6..][0..2]) >> 1;
+            const seg_count: u32 = readInt(u16, bytes[6..][0..2]) >> 1;
             if (seg_count == 0 or bytes.len < 14 + seg_count * 8 + 2) return null;
 
             // Binary search of the target segment
-            const item: usize = blk: {
-                var head: usize = 0;
-                var tail: usize = seg_count - 1;
+            const item: u32 = blk: {
+                var head: u32 = 0;
+                var tail: u32 = seg_count - 1;
                 while (head < tail) {
                     const mid = head + ((tail - head) >> 1);
                     const mid_value = readInt(u16, bytes[14 + mid * 2 ..][0..2]);
@@ -49,7 +49,7 @@ pub fn codepointGlyphIndex(f: *const Font, codepoint: u21) ?u16 {
                 return delta +% c;
             }
 
-            const pos: usize = @as(usize, offset) + @as(usize, codepoint - start) * 2 + 14 + seg_count * 6 + 2 + 2 * item;
+            const pos: u32 = @as(u32, offset) + @as(u32, codepoint - start) * 2 + 14 + seg_count * 6 + 2 + 2 * item;
             if (bytes.len < pos + 2) return null;
 
             const c: u16 = readInt(u16, bytes[pos..][0..2]);
@@ -58,8 +58,8 @@ pub fn codepointGlyphIndex(f: *const Font, codepoint: u21) ?u16 {
         },
         6 => {
             if (bytes.len < 10) return null;
-            const first: usize = readInt(u16, bytes[6..][0..2]);
-            const count: usize = readInt(u16, bytes[8..][0..2]);
+            const first: u32 = readInt(u16, bytes[6..][0..2]);
+            const count: u32 = readInt(u16, bytes[8..][0..2]);
 
             if (bytes.len < 10 + 2 * count) return null;
 

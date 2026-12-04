@@ -132,9 +132,6 @@ fn flattenCurves(gpa: Allocator, vertices: []const Vertex, max_area: f32) !FlatC
                 x = @floatFromInt(v.x);
                 y = @floatFromInt(v.y);
             },
-            .vcubic => {
-                //TODO: Cubic curves (OpenType)
-            },
             _ => continue,
         }
     }

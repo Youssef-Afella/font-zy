@@ -32,7 +32,7 @@ pub const Raster = struct {
         };
     }
 
-    pub fn draw(noalias r: *Raster, m_lines: []Edge, v_lines: []Edge, scale_x: f32, scale_y: f32, offset_x: f32, offset_y: f32) void {
+    pub fn draw(noalias r: *const Raster, m_lines: []Edge, v_lines: []Edge, scale_x: f32, scale_y: f32, offset_x: f32, offset_y: f32) void {
         @setRuntimeSafety(runtime_safety);
 
         for (v_lines) |line| {
@@ -51,7 +51,7 @@ pub const Raster = struct {
         }
     }
 
-    pub inline fn fill(noalias r: *Raster) void {
+    pub inline fn fill(noalias r: *const Raster) void {
         @setRuntimeSafety(runtime_safety);
 
         const stride = u64;
@@ -99,7 +99,7 @@ pub const Raster = struct {
         }
     }
 
-    inline fn add(noalias r: *Raster, i: usize, v0: f32, v1: f32) void {
+    inline fn add(noalias r: *const Raster, i: usize, v0: f32, v1: f32) void {
         @setRuntimeSafety(runtime_safety);
 
         const flag0 = r.b[i];
@@ -120,7 +120,7 @@ pub const Raster = struct {
         }
     }
 
-    inline fn drawVLine(noalias r: *Raster, x0: f32, y0: f32, y1: f32) void {
+    inline fn drawVLine(noalias r: *const Raster, x0: f32, y0: f32, y1: f32) void {
         @setRuntimeSafety(runtime_safety);
 
         const w: i32 = @intCast(r.w);
@@ -170,7 +170,7 @@ pub const Raster = struct {
         r.add(@intCast(i), height - left, left);
     }
 
-    inline fn drawMLine(noalias r: *Raster, x0: f32, y0: f32, x1: f32, y1: f32) void {
+    inline fn drawMLine(noalias r: *const Raster, x0: f32, y0: f32, x1: f32, y1: f32) void {
         @setRuntimeSafety(runtime_safety);
 
         const w: i32 = @intCast(r.w);
