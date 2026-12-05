@@ -1,135 +1,27 @@
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 
-const Cmap = @import("parser/cmap.zig");
-const Glyph = @import("parser/glyph.zig");
-const Metrics = @import("parser/metrics.zig");
-
+const Parser = @import("parser.zig").Parser;
 const Geom = @import("geom.zig");
 pub const Raster = @import("raster.zig").Raster;
 
 pub const Font = struct {
-    tables: [Tables.count()][]const u8,
-    index_map: u32,
+    parser: Parser,
 
-    pub fn load(bytes: []const u8) LoadError!Font {
-        var table_offsets: [Tables.count()]u32 = @splat(0);
-        var table_lengths: [Tables.count()]u32 = @splat(0);
-
-        if (bytes.len < 6) return error.EndOfStream;
-        const tables_len: u32 = readInt(u16, bytes[4..][0..2]);
-
-        // Table offsets
-        if (12 + 16 * tables_len >= bytes.len) return error.EndOfStream;
-        for (0..tables_len) |i| {
-            const loc = 12 + 16 * i;
-            const id: Tables = switch (readInt(u32, bytes[loc..][0..4])) {
-                Tables.cmap.tag() => .cmap,
-                Tables.loca.tag() => .loca,
-                Tables.head.tag() => .head,
-                Tables.glyf.tag() => .glyf,
-                Tables.hhea.tag() => .hhea,
-                Tables.hmtx.tag() => .hmtx,
-                else => continue,
-            };
-            table_offsets[id.int()] = readInt(u32, bytes[loc + 8 ..][0..4]);
-            table_lengths[id.int()] = readInt(u32, bytes[loc + 12 ..][0..4]);
-        }
-
-        if (table_offsets[Tables.cmap.int()] == 0) return error.MissingRequiredTable;
-        if (table_offsets[Tables.loca.int()] == 0) return error.MissingRequiredTable;
-        if (table_offsets[Tables.head.int()] == 0) return error.MissingRequiredTable;
-        if (table_offsets[Tables.glyf.int()] == 0) return error.MissingRequiredTable;
-        if (table_offsets[Tables.hhea.int()] == 0) return error.MissingRequiredTable;
-        if (table_offsets[Tables.hmtx.int()] == 0) return error.MissingRequiredTable;
-
-        var tables: [Tables.count()][]const u8 = undefined;
-        { // Table data safety
-            // Forces offsets to be distinct and in a plausible range
-            // Then derives the maximum possible byte length of each table and compair it with the provided length in the font
-            // Does not garantee correct data inside tables but at least draws strict boundaries between them
-            const tables_bytes_start = 12 + 16 * tables_len;
-
-            var temp_tables = table_offsets;
-            std.mem.sort(u32, &temp_tables, {}, std.sort.asc(u32));
-
-            if (temp_tables[0] < tables_bytes_start) return error.CorruptedData;
-            if (temp_tables[temp_tables.len - 1] >= bytes.len) return error.CorruptedData;
-
-            for (1..temp_tables.len) |i| {
-                if (temp_tables[i] == temp_tables[i - 1]) {
-                    return error.CorruptedData;
-                }
-            }
-
-            for (&tables, table_offsets, table_lengths) |*t, offset, length| {
-                var end = bytes.len;
-                for (0..temp_tables.len - 1) |i| {
-                    if (offset == temp_tables[i]) {
-                        end = temp_tables[i + 1];
-                    }
-                }
-                if (end - offset < length) return error.CorruptedData;
-                t.* = bytes[offset .. offset + length];
-            }
-        }
-
-        // Fixed size tables check
-        // TODO: Min required size check
-        if (tables[Tables.head.int()].len != 54) return error.CorruptedData;
-        if (tables[Tables.hhea.int()].len != 36) return error.CorruptedData;
-
-        // Prefetch the index map
-        const cmap = tables[Tables.cmap.int()];
-        if (cmap.len < 4) return error.EndOfStream;
-        const cmap_tables_len: u32 = readInt(u16, cmap[2..][0..2]);
-
-        if (4 + 8 * cmap_tables_len > cmap.len) return error.EndOfStream;
-
-        const index_map = im: {
-            var i = cmap_tables_len;
-            while (i > 0) {
-                i -= 1;
-                const encoding_record = 4 + 8 * i;
-                const platform_id = readInt(u16, cmap[encoding_record..][0..2]);
-                const platform_specific_id = readInt(u16, cmap[encoding_record + 2 ..][0..2]);
-                const index_map_offset = readInt(u32, cmap[encoding_record + 4 ..][0..4]);
-
-                switch (platform_id) {
-                    @backingInt(PlatformId.microsoft) => switch (platform_specific_id) {
-                        1, 10 => {
-                            break :im index_map_offset;
-                        },
-                        else => continue,
-                    },
-                    @backingInt(PlatformId.unicode) => switch (platform_specific_id) {
-                        0, 1, 3, 4 => {
-                            break :im index_map_offset;
-                        },
-                        else => continue,
-                    },
-                    else => continue,
-                }
-            }
-            return error.IndexMapMissing;
-        };
-
-        if (index_map >= cmap.len) return error.CorruptedData;
-
+    pub fn load(bytes: []const u8) !Font {
         return .{
-            .tables = tables,
-            .index_map = index_map,
+            .parser = try Parser.init(bytes),
         };
     }
 
-    pub fn rasterize(f: *const Font, gpa: Allocator, areas: []f32, flags: []u8, safe_width: u32, glyph: u16, scale_x: f32, scale_y: f32) !struct { []u8, GlyphMetrics } {
+    pub fn rasterize(f: *const Font, gpa: Allocator, areas: []align(8) f32, flags: []align(8) u8, safe_width: u32, glyph: u16, scale_x: f32, scale_y: f32) !struct { []align(8) u8, GlyphMetrics } {
         const metrics = try f.glyphMetrics(glyph, scale_x, scale_y);
 
         const m_lines, const v_lines = try f.flattenEdges(gpa, glyph, @min(scale_x, scale_y));
         defer gpa.free(m_lines);
         defer gpa.free(v_lines);
 
-        const bitmap = try gpa.alloc(u8, metrics.width * metrics.height);
+        const bitmap: []align(8) u8 = try gpa.alignedAlloc(u8, .@"8", metrics.width * metrics.height);
 
         const raster = Raster.init(bitmap, areas, flags, metrics.width, metrics.height, safe_width);
         raster.draw(m_lines, v_lines, metrics.scale_x, metrics.scale_y, metrics.offset_x, metrics.offset_y);
@@ -162,9 +54,9 @@ pub const Font = struct {
     }
 
     pub fn flattenEdges(f: *const Font, gpa: Allocator, glyph: u16, scale: f32) !struct { []Edge, []Edge } {
-        const box = Glyph.glyphBox(f, glyph) orelse Box.empty;
+        const box = f.parser.glyphBox(glyph) orelse Box.empty;
 
-        const vertices = try Glyph.glyphShape(f, gpa, glyph);
+        const vertices = try f.parser.glyphShape(gpa, glyph);
         defer gpa.free(vertices);
 
         if (vertices.len == 0) {
@@ -175,12 +67,12 @@ pub const Font = struct {
     }
 
     pub fn codepointGlyphIndex(f: *const Font, codepoint: u21) u16 {
-        const index = Cmap.codepointGlyphIndex(f, codepoint);
+        const index = f.parser.codepointGlyphIndex(codepoint);
         return if (index) |i| i else 0;
     }
 
-    pub fn allocateProcessingBuffers(f: *const Font, gpa: Allocator, scale_x: f32, scale_y: f32) !struct { []f32, []u8, u32 } {
-        const box = try Metrics.maxBox(f);
+    pub fn allocateProcessingBuffers(f: *const Font, gpa: Allocator, scale_x: f32, scale_y: f32) !struct { []align(8) f32, []align(8) u8, u32 } {
+        const box = try f.parser.maxGlyphBox();
 
         const xmin: f32 = @as(f32, @floatFromInt(box.x0)) * scale_x;
         const ymin: f32 = @as(f32, @floatFromInt(box.y0)) * scale_y;
@@ -192,14 +84,14 @@ pub const Font = struct {
         const width: u32 = @ceil(@as(f32, @floatFromInt(box.x1 - box.x0)) * scale_x + offset_x);
         const height: u32 = @ceil(@as(f32, @floatFromInt(box.y1 - box.y0)) * scale_y + offset_y);
 
-        const areas = try gpa.alloc(f32, (width + 3) * (height + 3));
-        const flags = try gpa.alloc(u8, (width + 3) * (height + 3));
+        const areas: []align(8) f32 = try gpa.alignedAlloc(f32, .@"8", (width + 3) * (height + 3));
+        const flags: []align(8) u8 = try gpa.alignedAlloc(u8, .@"8", (width + 3) * (height + 3));
 
         return .{ areas, flags, width + 3 };
     }
 
     pub fn glyphMetrics(f: *const Font, glyph: u16, scale_x: f32, scale_y: f32) !GlyphMetrics {
-        const box = Glyph.glyphBox(f, glyph) orelse Box.empty;
+        const box = f.parser.glyphBox(glyph) orelse Box.empty;
 
         const xmin: f32 = @as(f32, @floatFromInt(box.x0)) * scale_x;
         const ymin: f32 = @as(f32, @floatFromInt(box.y0)) * scale_y;
@@ -229,7 +121,7 @@ pub const Font = struct {
     }
 
     pub fn glyphHorizontalMetrics(f: *const Font, glyph: u16, scale: f32) !HMetrics {
-        const m = try Metrics.glyphHorizontalMetrics(f, glyph);
+        const m = try f.parser.glyphHorizontalMetrics(glyph);
         return .{
             .advance_width = @round(@as(f32, @floatFromInt(m.advance_width)) * scale),
             .left_side_bearing = @round(@as(f32, @floatFromInt(m.left_side_bearing)) * scale),
@@ -237,7 +129,7 @@ pub const Font = struct {
     }
 
     pub fn verticalMetrics(f: *const Font, scale: f32) !VMetrics {
-        const m = try Metrics.verticalMetrics(f);
+        const m = try f.parser.verticalMetrics();
         return .{
             .ascent = @round(@as(f32, @floatFromInt(m.ascent)) * scale),
             .descent = @round(@as(f32, @floatFromInt(m.descent)) * scale),
@@ -246,22 +138,16 @@ pub const Font = struct {
     }
 
     pub fn scaleForEm(f: *const Font, pixels: f32) !f32 {
-        const unit: f32 = @floatFromInt(try Metrics.unitsPerEm(f));
+        const unit: f32 = @floatFromInt(try f.parser.unitsPerEm());
         return pixels / unit;
     }
 
     pub fn scaleForPixelHeight(f: *const Font, height: f32) !f32 {
-        const vm = try Metrics.verticalMetrics(f);
+        const vm = try f.parser.verticalMetrics();
         const fheight: f32 = @floatFromInt(vm.ascent - vm.descent);
         return height / fheight;
     }
 };
-
-// Utility Functions
-pub inline fn readInt(comptime T: type, buffer: *const [@divExact(@typeInfo(T).int.bits, 8)]u8) T {
-    const v: T = @bitCast(buffer.*);
-    return @byteSwap(v);
-}
 
 // Custom Types
 pub const Point = struct {
@@ -318,10 +204,10 @@ pub const GlyphMetrics = struct {
 };
 
 pub const Box = struct {
-    x0: i16,
-    y0: i16,
-    x1: i16,
-    y1: i16,
+    x0: i32,
+    y0: i32,
+    x1: i32,
+    y1: i32,
 
     pub const empty: Box = .{
         .x0 = 0,
@@ -329,41 +215,4 @@ pub const Box = struct {
         .x1 = 0,
         .y1 = 0,
     };
-};
-
-pub const Tables = enum {
-    cmap,
-    loca,
-    head,
-    glyf,
-    hhea,
-    hmtx,
-
-    pub fn count() usize {
-        return @typeInfo(Tables).@"enum".field_names.len;
-    }
-
-    pub fn int(id: Tables) u8 {
-        return @backingInt(id);
-    }
-
-    pub fn tag(id: Tables) u32 {
-        const arr: [4]u8 = @tagName(id).*;
-        const a: u32 = @bitCast(arr);
-        return if (@import("builtin").cpu.arch.endian() == .little) @byteSwap(a) else a;
-    }
-};
-
-const PlatformId = enum(u16) {
-    unicode = 0,
-    mac = 1,
-    iso = 2,
-    microsoft = 3,
-};
-
-pub const LoadError = error{
-    EndOfStream,
-    MissingRequiredTable,
-    IndexMapMissing,
-    CorruptedData,
 };

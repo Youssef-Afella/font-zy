@@ -43,7 +43,7 @@ pub fn main(init: std.process.Init) !void {
 
     //Allocations are excluded from the benchmark (zeroing is not)
     const areas, const flags, const safe_width = try font.allocateProcessingBuffers(gpa, scale, scale);
-    const bitmap = try gpa.alloc(u8, metrics.width * metrics.height);
+    const bitmap = try gpa.alignedAlloc(u8, .@"8", metrics.width * metrics.height);
     defer gpa.free(areas);
     defer gpa.free(flags);
     defer gpa.free(bitmap);

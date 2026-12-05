@@ -10,15 +10,15 @@ const Edge = @import("font.zig").Edge;
 const runtime_safety = false;
 
 pub const Raster = struct {
-    bitmap: []u8,
+    bitmap: []align(8) u8,
     width: u32,
     height: u32,
 
-    a: []f32,
-    b: []u8,
+    a: []align(8) f32,
+    b: []align(8) u8,
     w: u32,
 
-    pub fn init(bitmap: []u8, areas: []f32, flags: []u8, width: u32, height: u32, safe_width: u32) Raster {
+    pub fn init(bitmap: []align(8) u8, areas: []align(8) f32, flags: []align(8) u8, width: u32, height: u32, safe_width: u32) Raster {
         @setRuntimeSafety(runtime_safety);
         @memset(flags, 0);
 
@@ -70,7 +70,7 @@ pub const Raster = struct {
                 const ak = a_row + k + 1;
                 const bk = b_row + k;
 
-                const p: *align(1) stride = @ptrCast(r.b.ptr + ak);
+                const p: *stride = @ptrCast(@alignCast(r.b.ptr + ak));
                 const mask: stride = p.*;
 
                 if (mask == 0) {
