@@ -18,6 +18,10 @@ pub const Raster = struct {
     pub fn init(gpa: Allocator, bitmap: []align(8) u8, width: u32, height: u32) !Raster {
         @setRuntimeSafety(runtime_safety);
 
+        // When drawing lines, float precision can cause some problems that makes the raster go out of bound of the bitmap
+        // Luckly though, we are not drawing to the bitmap directly we have separate buffers for processing
+        // We can just over allocate since we already know the worst case scenario (-1 or width+1 for X, -1 or height+1 for Y)
+        // Positive cases need no extra handling while negatives force us to always offset any write operations by our "padding"
         const padding: u32 = @as(u32, @ceil(@as(f32, @floatFromInt(width + 1)) / 8.0)) * 8;
         const areas: []align(8) f32 = try gpa.alignedAlloc(f32, .@"8", (width + 1) * (height + 1) + padding);
         const flags: []align(8) u8 = try gpa.alignedAlloc(u8, .@"8", (width + 1) * (height + 1) + padding);
