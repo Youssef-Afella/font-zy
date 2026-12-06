@@ -1,4 +1,3 @@
-// TTF Parser
 // Responsible for parsing data from the bytes and transforming it
 // The only module that touches the raw bytes
 
@@ -36,6 +35,7 @@ pub const Parser = struct {
                 Tables.glyf.tag() => .glyf,
                 Tables.hhea.tag() => .hhea,
                 Tables.hmtx.tag() => .hmtx,
+                Tables.maxp.tag() => .maxp,
                 else => continue,
             };
             table_offsets[id.int()] = readInt(u32, bytes[loc + 8 ..][0..4]);
@@ -48,6 +48,7 @@ pub const Parser = struct {
         if (table_offsets[Tables.glyf.int()] == 0) return error.MissingRequiredTable;
         if (table_offsets[Tables.hhea.int()] == 0) return error.MissingRequiredTable;
         if (table_offsets[Tables.hmtx.int()] == 0) return error.MissingRequiredTable;
+        if (table_offsets[Tables.maxp.int()] == 0) return error.MissingRequiredTable;
 
         var tables: [Tables.count()][]const u8 = undefined;
         { // Table data safety
@@ -82,7 +83,6 @@ pub const Parser = struct {
         }
 
         // Fixed size tables check
-        // TODO: Min required size check
         if (tables[Tables.head.int()].len != 54) return error.CorruptedData;
         if (tables[Tables.hhea.int()].len != 36) return error.CorruptedData;
 
@@ -131,7 +131,7 @@ pub const Parser = struct {
     }
 
     // ---
-    // Metrics
+    // Info
     // ---
 
     pub fn unitsPerEm(p: *const Parser) ParseError!u16 {
@@ -140,18 +140,6 @@ pub const Parser = struct {
         const v = readInt(u16, head[18..][0..2]);
         if (v == 0) return error.CorruptedData;
         return v;
-    }
-
-    pub fn maxGlyphBox(p: *const Parser) ParseError!Box {
-        // head table size is guaranteed to be 54b
-        const head = p.tables[Tables.head.int()];
-        const box: Box = .{
-            .x0 = readInt(i16, head[36..][0..2]),
-            .y0 = readInt(i16, head[38..][0..2]),
-            .x1 = readInt(i16, head[40..][0..2]),
-            .y1 = readInt(i16, head[42..][0..2]),
-        };
-        return if (box.x1 < box.x0 or box.y1 < box.y0) error.CorruptedData else box;
     }
 
     pub fn verticalMetrics(p: *const Parser) ParseError!VMetrics {
@@ -165,6 +153,13 @@ pub const Parser = struct {
 
         if (vmetrics.ascent < vmetrics.descent) return error.CorruptedData;
         return vmetrics;
+    }
+
+    pub fn glyphCount(p: *const Parser) ParseError!u16 {
+        const maxp = p.tables[Tables.maxp.int()];
+        if (maxp.len < 6) return error.EndOfStream;
+
+        return readInt(u16, maxp[4..6]);
     }
 
     // ---
@@ -629,13 +624,14 @@ pub const Parser = struct {
 // Types
 // ---
 
-pub const Tables = enum {
+const Tables = enum {
     cmap,
     loca,
     head,
     glyf,
     hhea,
     hmtx,
+    maxp,
 
     pub fn count() usize {
         return @typeInfo(Tables).@"enum".field_names.len;
@@ -656,7 +652,7 @@ pub const Tables = enum {
 // Errors
 // ---
 
-pub const ParseError = error{
+const ParseError = error{
     EndOfStream,
     MissingRequiredTable,
     MissingIndexMap,

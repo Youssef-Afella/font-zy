@@ -42,13 +42,11 @@ pub fn main(init: std.process.Init) !void {
     std.debug.print("VLines: {}, MLines: {}\n", .{ v_lines.len, m_lines.len });
 
     //Allocations are excluded from the benchmark (zeroing is not)
-    const areas, const flags, const safe_width = try font.allocateProcessingBuffers(gpa, scale, scale);
     const bitmap = try gpa.alignedAlloc(u8, .@"8", metrics.width * metrics.height);
-    defer gpa.free(areas);
-    defer gpa.free(flags);
     defer gpa.free(bitmap);
 
-    const raster = Raster.init(bitmap, areas, flags, metrics.width, metrics.height, safe_width);
+    const raster = try Raster.init(gpa, bitmap, metrics.width, metrics.height);
+    defer raster.deinit(gpa);
 
     // Benchmark ---------------------------------------------------------------------
     // Steps timed here are : Edges transform, Zeroing, Rasterizing, Accumulation
@@ -60,8 +58,6 @@ pub fn main(init: std.process.Init) !void {
         @memset(raster.b, 0);
         raster.draw(m_lines, v_lines, metrics.scale_x, metrics.scale_y, metrics.offset_x, metrics.offset_y);
         raster.fill();
-
-        std.mem.doNotOptimizeAway(raster.b);
     }
 
     var samples: [sample_count]f64 = undefined;
@@ -71,8 +67,6 @@ pub fn main(init: std.process.Init) !void {
             @memset(raster.b, 0);
             raster.draw(m_lines, v_lines, metrics.scale_x, metrics.scale_y, metrics.offset_x, metrics.offset_y);
             raster.fill();
-
-            std.mem.doNotOptimizeAway(raster.b);
         }
         const t1: f64 = @floatFromInt(std.Io.Clock.now(.awake, init.io).toNanoseconds());
         s.* = (t1 - t0) / (batch_size * 1000.0);

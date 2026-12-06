@@ -1,35 +1,40 @@
-// Safety checks are disabled in this whole file for performance.
-// This is not intended to be used directly by the user.
-// The raster assumes clamped inputs and enough error margings in the processing buffers.
-// Please be aware of that if you are planning to repurpose this raster for your lib.
-
 const std = @import("std");
-const Edge = @import("font.zig").Edge;
+const builtin = @import("builtin");
 
-// Enable it if you are debugging this raster
-const runtime_safety = false;
+// Runtime safety checks are only enabled in debug builds.
+// Enabling them in safe builds have some performance cost but if you are comfortable paying it set the bool below to always true.
+const runtime_safety = builtin.mode == .debug;
+
+const Allocator = std.mem.Allocator;
+const Edge = @import("font.zig").Edge;
 
 pub const Raster = struct {
     bitmap: []align(8) u8,
-    width: u32,
-    height: u32,
-
     a: []align(8) f32,
     b: []align(8) u8,
     w: u32,
+    p: u32,
 
-    pub fn init(bitmap: []align(8) u8, areas: []align(8) f32, flags: []align(8) u8, width: u32, height: u32, safe_width: u32) Raster {
+    pub fn init(gpa: Allocator, bitmap: []align(8) u8, width: u32, height: u32) !Raster {
         @setRuntimeSafety(runtime_safety);
+
+        const padding: u32 = @as(u32, @ceil(@as(f32, @floatFromInt(width + 1)) / 8.0)) * 8;
+        const areas: []align(8) f32 = try gpa.alignedAlloc(f32, .@"8", (width + 1) * (height + 1) + padding);
+        const flags: []align(8) u8 = try gpa.alignedAlloc(u8, .@"8", (width + 1) * (height + 1) + padding);
         @memset(flags, 0);
 
         return .{
             .bitmap = bitmap,
-            .width = width,
-            .height = height,
+            .w = width,
             .a = areas,
             .b = flags,
-            .w = safe_width,
+            .p = padding,
         };
+    }
+
+    pub fn deinit(noalias r: *const Raster, gpa: Allocator) void {
+        gpa.free(r.a);
+        gpa.free(r.b);
     }
 
     pub fn draw(noalias r: *const Raster, m_lines: []Edge, v_lines: []Edge, scale_x: f32, scale_y: f32, offset_x: f32, offset_y: f32) void {
@@ -54,48 +59,39 @@ pub const Raster = struct {
     pub inline fn fill(noalias r: *const Raster) void {
         @setRuntimeSafety(runtime_safety);
 
-        const stride = u64;
-        const stride_len = @sizeOf(stride);
-        const stride_mask = std.math.maxInt(stride) / 0xFF;
-        const len = r.width & ~@as(usize, stride_len - 1);
+        const len = r.bitmap.len >> 3;
+        const a: [*]align(8) f32 = @ptrCast(@alignCast(r.a.ptr + r.p));
+        const b: [*]align(8) u8 = @ptrCast(@alignCast(r.b.ptr + r.p));
 
-        for (0..r.height) |y| {
-            const a_row = (y + 1) * r.w;
-            const b_row = y * r.width;
+        var acc: f32 = 0.0;
+        var i: u32 = 0;
+        var j: u32 = 0;
 
-            var acc: f32 = 0.0;
-            var k: u32 = 0;
+        while (i < len) : ({
+            i += 1;
+            j += 8;
+        }) {
+            const p: [*]u64 = @ptrCast(b);
 
-            while (k < len) : (k += stride_len) {
-                const ak = a_row + k + 1;
-                const bk = b_row + k;
-
-                const p: *stride = @ptrCast(@alignCast(r.b.ptr + ak));
-                const mask: stride = p.*;
-
-                if (mask == 0) {
-                    const v: u8 = @trunc(@max(0.0, @min(acc * 255.9, 255.0)));
-                    const bitmap: *align(1) stride = @ptrCast(r.bitmap.ptr + bk);
-                    bitmap.* = @as(stride, v) * stride_mask;
-                } else {
-                    inline for (0..stride_len) |i| {
-                        if (r.b[ak + i] != 0) {
-                            acc += r.a[ak + i];
-                        }
-                        r.bitmap[bk + i] = @trunc(@max(0.0, @min(acc * 255.9, 255.0)));
+            if (p[i] == 0) {
+                const v: u8 = @trunc(@min(@abs(acc * 255.9), 255));
+                const bitmap: [*]u64 = @ptrCast(r.bitmap.ptr);
+                bitmap[i] = @as(u64, v) * 0x0101010101010101;
+            } else {
+                inline for (0..8) |k| {
+                    if (b[j + k] != 0) {
+                        acc += a[j + k];
                     }
+                    r.bitmap[j + k] = @trunc(@min(@abs(acc * 255.9), 255));
                 }
             }
+        }
 
-            while (k < r.width) : (k += 1) {
-                const ak = a_row + k + 1;
-                const bk = b_row + k;
-
-                if (r.b[ak] != 0) {
-                    acc += r.a[ak];
-                }
-                r.bitmap[bk] = @trunc(@max(0.0, @min(acc * 255.9, 255.0)));
+        for (j..r.bitmap.len) |k| {
+            if (b[k] != 0) {
+                acc += a[k];
             }
+            r.bitmap[k] = @trunc(@min(@abs(acc * 255.9), 255));
         }
     }
 
@@ -124,8 +120,12 @@ pub const Raster = struct {
         @setRuntimeSafety(runtime_safety);
 
         const w: i32 = @intCast(r.w);
+        const p: i32 = @intCast(r.p);
+        const x0i: i32 = @trunc(x0);
         const x0f: f32 = @trunc(x0);
+        const y0i: i32 = @trunc(y0);
         const y0f: f32 = @trunc(y0);
+        const y1i: i32 = @trunc(y1);
 
         const dy = y1 - y0;
 
@@ -143,14 +143,10 @@ pub const Raster = struct {
             plane_y = y0f - y0 + 1;
         }
 
-        const x0i: i32 = @trunc(x0);
-        const y0i: i32 = @trunc(y0);
-        const y1i: i32 = @trunc(y1);
-        var iter: u32 = @abs(y0i - y1i);
-
         const x: f32 = x0 - x0f;
         var y: f32 = 0;
-        var i: i32 = (x0i + 1) + (y0i + 1) * w;
+        var i: i32 = y0i * w + x0i + p;
+        var iter: u32 = @abs(y0i - y1i);
 
         while (iter > 0) : (iter -= 1) {
             const prev_i = i;
@@ -174,8 +170,13 @@ pub const Raster = struct {
         @setRuntimeSafety(runtime_safety);
 
         const w: i32 = @intCast(r.w);
+        const p: i32 = @intCast(r.p);
+        const x0i: i32 = @trunc(x0);
         const x0f: f32 = @trunc(x0);
+        const y0i: i32 = @trunc(y0);
         const y0f: f32 = @trunc(y0);
+        const x1i: i32 = @trunc(x1);
+        const y1i: i32 = @trunc(y1);
 
         const dx = (x1 - x0) * 0.5;
         const dy = y1 - y0;
@@ -224,16 +225,11 @@ pub const Raster = struct {
             ty = plane_y * idy;
         }
 
-        const x0i: i32 = @trunc(x0);
-        const y0i: i32 = @trunc(y0);
-        const x1i: i32 = @trunc(x1);
-        const y1i: i32 = @trunc(y1);
-        var iter = @abs(x1i - x0i) + @abs(y1i - y0i);
-
         plane_x *= 0.5;
         var x: f32 = 0;
         var y: f32 = 0;
-        var i: i32 = (x0i + 1) + (y0i + 1) * w;
+        var i: i32 = y0i * w + x0i + p;
+        var iter = @abs(x1i - x0i) + @abs(y1i - y0i);
 
         while (iter > 0) : (iter -= 1) {
             const prev_i = i;

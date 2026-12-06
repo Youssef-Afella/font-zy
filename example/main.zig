@@ -1,12 +1,10 @@
 const std = @import("std");
+const Allocator = std.mem.Allocator;
 
 const Font = @import("font-zy").Font;
 
 pub fn main(init: std.process.Init) !void {
     const gpa = init.gpa;
-
-    const big = "FONT-ZY";
-    const small = "Blazing fast font renderer!";
 
     const width = 1200;
     const height = 280;
@@ -14,63 +12,46 @@ pub fn main(init: std.process.Init) !void {
     defer gpa.free(bitmap);
     @memset(bitmap, 0);
 
+    const jbm_bold_bytes = try std.Io.Dir.cwd().readFileAlloc(init.io, "fonts/JetBrainsMono/JetBrainsMono-Bold.ttf", gpa, .limited(10 * 1024 * 1024));
+    const jbm_medium_bytes = try std.Io.Dir.cwd().readFileAlloc(init.io, "fonts/JetBrainsMono/JetBrainsMono-Medium.ttf", gpa, .limited(10 * 1024 * 1024));
+    defer gpa.free(jbm_bold_bytes);
+    defer gpa.free(jbm_medium_bytes);
+
+    const jbm_bold = try Font.load(jbm_bold_bytes);
+    const jbm_medium = try Font.load(jbm_medium_bytes);
+
     var x: i32 = 50;
     var y: i32 = 0;
 
     {
-        const font_bytes = try std.Io.Dir.cwd().readFileAlloc(init.io, "fonts/JetBrainsMono/JetBrainsMono-Bold.ttf", gpa, .limited(10 * 1024 * 1024));
-        defer gpa.free(font_bytes);
+        const big_text = "FONT-ZY";
+        try textLine(gpa, &jbm_bold, bitmap, width, &x, &y, 200, big_text);
 
-        const font = try Font.load(font_bytes);
+        y += 170;
+        x = 50;
 
-        const scale_big = try font.scaleForPixelHeight(200);
-        const vmetrics_big = try font.verticalMetrics(scale_big);
-        const areas, const flags, const safe_width = try font.allocateProcessingBuffers(gpa, scale_big, scale_big);
-        defer gpa.free(areas);
-        defer gpa.free(flags);
-
-        var it_big = std.unicode.Utf8View.initComptime(big).iterator();
-        while (it_big.nextCodepoint()) |codepoint| {
-            const glyph = font.codepointGlyphIndex(codepoint);
-            const char_bitmap, const metrics = try font.rasterize(gpa, areas, flags, safe_width, glyph, scale_big, scale_big);
-            defer gpa.free(char_bitmap);
-
-            const cy: i32 = vmetrics_big.ascent + @as(i16, @intCast(metrics.ymin));
-            blit(char_bitmap, bitmap, @intCast(x), @intCast(cy + y), metrics.width, metrics.height, width);
-
-            x += metrics.advance_width;
-        }
-    }
-
-    y += 170;
-    x = 50;
-
-    {
-        const font_bytes = try std.Io.Dir.cwd().readFileAlloc(init.io, "fonts/JetBrainsMono/JetBrainsMono-Medium.ttf", gpa, .limited(10 * 1024 * 1024));
-        defer gpa.free(font_bytes);
-
-        const font = try Font.load(font_bytes);
-
-        const scale_small = try font.scaleForPixelHeight(80);
-        const vmetrics_small = try font.verticalMetrics(scale_small);
-        const areas, const flags, const safe_width = try font.allocateProcessingBuffers(gpa, scale_small, scale_small);
-        defer gpa.free(areas);
-        defer gpa.free(flags);
-
-        var it_small = std.unicode.Utf8View.initComptime(small).iterator();
-        while (it_small.nextCodepoint()) |codepoint| {
-            const glyph = font.codepointGlyphIndex(codepoint);
-            const char_bitmap, const metrics = try font.rasterize(gpa, areas, flags, safe_width, glyph, scale_small, scale_small);
-            defer gpa.free(char_bitmap);
-
-            const cy: i32 = vmetrics_small.ascent + @as(i16, @intCast(metrics.ymin));
-            blit(char_bitmap, bitmap, @intCast(x), @intCast(cy + y), metrics.width, metrics.height, width);
-
-            x += metrics.advance_width;
-        }
+        const small_text = "Blazing fast font renderer!";
+        try textLine(gpa, &jbm_medium, bitmap, width, &x, &y, 80, small_text);
     }
 
     try dumpPGM(init.io, bitmap, width, height, "title-splash.pgm");
+}
+
+fn textLine(gpa: Allocator, font: *const Font, bitmap: []u8, bitmap_width: u32, x: *i32, y: *i32, char_height: f32, text: [:0]const u8) !void {
+    const scale = try font.scaleForPixelHeight(char_height);
+    const vmetrics = try font.verticalMetrics(scale);
+
+    var it = (try std.unicode.Utf8View.init(text)).iterator();
+    while (it.nextCodepoint()) |codepoint| {
+        const glyph = font.codepointGlyphIndex(codepoint);
+        const char_bitmap, const metrics = try font.rasterize(gpa, glyph, scale, scale);
+        defer gpa.free(char_bitmap);
+
+        const cy: i32 = vmetrics.ascent + @as(i16, @intCast(metrics.ymin));
+        blit(char_bitmap, bitmap, @intCast(x.*), @intCast(cy + y.*), metrics.width, metrics.height, bitmap_width);
+
+        x.* += metrics.advance_width;
+    }
 }
 
 fn blit(src: []u8, dst: []u8, x: u32, y: u32, w: u32, h: u32, width: u32) void {

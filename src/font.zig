@@ -14,39 +14,19 @@ pub const Font = struct {
         };
     }
 
-    pub fn rasterize(f: *const Font, gpa: Allocator, areas: []align(8) f32, flags: []align(8) u8, safe_width: u32, glyph: u16, scale_x: f32, scale_y: f32) !struct { []align(8) u8, GlyphMetrics } {
+    pub fn rasterize(f: *const Font, gpa: Allocator, glyph: u16, scale_x: f32, scale_y: f32) !struct { []align(8) u8, GlyphMetrics } {
         const metrics = try f.glyphMetrics(glyph, scale_x, scale_y);
-
-        const m_lines, const v_lines = try f.flattenEdges(gpa, glyph, @min(scale_x, scale_y));
-        defer gpa.free(m_lines);
-        defer gpa.free(v_lines);
-
         const bitmap: []align(8) u8 = try gpa.alignedAlloc(u8, .@"8", metrics.width * metrics.height);
 
-        const raster = Raster.init(bitmap, areas, flags, metrics.width, metrics.height, safe_width);
-        raster.draw(m_lines, v_lines, metrics.scale_x, metrics.scale_y, metrics.offset_x, metrics.offset_y);
-        raster.fill();
-
-        return .{ bitmap, metrics };
-    }
-
-    /// Simple to use but not recommended (allocates a lot).
-    /// Please refer to the example provided in the lib repo.
-    pub fn rasterizeSimple(f: *const Font, gpa: Allocator, codepoint: u21, scale_x: f32, scale_y: f32) !struct { []u8, GlyphMetrics } {
-        const glyph = f.codepointGlyphIndex(codepoint);
-        const metrics = try f.glyphMetrics(glyph, scale_x, scale_y);
+        // TODO: Flip characters when the scale is negative
+        if (scale_x <= 0 or scale_y <= 0) return .{ bitmap, metrics };
 
         const m_lines, const v_lines = try f.flattenEdges(gpa, glyph, @min(scale_x, scale_y));
         defer gpa.free(m_lines);
         defer gpa.free(v_lines);
 
-        const areas = try gpa.alloc(f32, (metrics.width + 3) * (metrics.height + 3));
-        const flags = try gpa.alloc(u8, (metrics.width + 3) * (metrics.height + 3));
-        const bitmap = try gpa.alloc(u8, metrics.width * metrics.height);
-        defer gpa.free(areas);
-        defer gpa.free(flags);
-
-        var raster = Raster.init(bitmap, areas, flags, metrics.width, metrics.height, metrics.width + 3);
+        const raster = try Raster.init(gpa, bitmap, metrics.width, metrics.height);
+        defer raster.deinit(gpa);
         raster.draw(m_lines, v_lines, metrics.scale_x, metrics.scale_y, metrics.offset_x, metrics.offset_y);
         raster.fill();
 
@@ -69,25 +49,6 @@ pub const Font = struct {
     pub fn codepointGlyphIndex(f: *const Font, codepoint: u21) u16 {
         const index = f.parser.codepointGlyphIndex(codepoint);
         return if (index) |i| i else 0;
-    }
-
-    pub fn allocateProcessingBuffers(f: *const Font, gpa: Allocator, scale_x: f32, scale_y: f32) !struct { []align(8) f32, []align(8) u8, u32 } {
-        const box = try f.parser.maxGlyphBox();
-
-        const xmin: f32 = @as(f32, @floatFromInt(box.x0)) * scale_x;
-        const ymin: f32 = @as(f32, @floatFromInt(box.y0)) * scale_y;
-        const xmin_f: f32 = @floor(xmin);
-        const ymin_f: f32 = @floor(ymin);
-        const offset_x = xmin - xmin_f;
-        const offset_y = ymin - ymin_f;
-
-        const width: u32 = @ceil(@as(f32, @floatFromInt(box.x1 - box.x0)) * scale_x + offset_x);
-        const height: u32 = @ceil(@as(f32, @floatFromInt(box.y1 - box.y0)) * scale_y + offset_y);
-
-        const areas: []align(8) f32 = try gpa.alignedAlloc(f32, .@"8", (width + 3) * (height + 3));
-        const flags: []align(8) u8 = try gpa.alignedAlloc(u8, .@"8", (width + 3) * (height + 3));
-
-        return .{ areas, flags, width + 3 };
     }
 
     pub fn glyphMetrics(f: *const Font, glyph: u16, scale_x: f32, scale_y: f32) !GlyphMetrics {
@@ -137,6 +98,10 @@ pub const Font = struct {
         };
     }
 
+    pub fn glyphCount(f: *const Font) !u16 {
+        return try f.parser.glyphCount();
+    }
+
     pub fn scaleForEm(f: *const Font, pixels: f32) !f32 {
         const unit: f32 = @floatFromInt(try f.parser.unitsPerEm());
         return pixels / unit;
@@ -149,7 +114,10 @@ pub const Font = struct {
     }
 };
 
-// Custom Types
+// ---
+// Types
+// ---
+
 pub const Point = struct {
     x: f32,
     y: f32,
