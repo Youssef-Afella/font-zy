@@ -20,8 +20,8 @@ pub fn main(init: std.process.Init) !void {
     const jbm_bold = try Font.load(jbm_bold_bytes);
     const jbm_medium = try Font.load(jbm_medium_bytes);
 
-    var x: i32 = 50;
-    var y: i32 = 0;
+    var x: f32 = 50;
+    var y: f32 = 0;
 
     {
         const big_text = "FONT-ZY";
@@ -37,19 +37,19 @@ pub fn main(init: std.process.Init) !void {
     try dumpPGM(init.io, bitmap, width, height, "title-splash.pgm");
 }
 
-fn textLine(gpa: Allocator, font: *const Font, bitmap: []u8, bitmap_width: u32, x: *i32, y: *i32, char_height: f32, text: [:0]const u8) !void {
+fn textLine(gpa: Allocator, font: *const Font, bitmap: []u8, bitmap_width: u32, x: *f32, y: *f32, char_height: f32, text: [:0]const u8) !void {
     const scale = try font.scaleForPixelHeight(char_height);
     const vmetrics = try font.verticalMetrics(scale);
 
     var it = (try std.unicode.Utf8View.init(text)).iterator();
     while (it.nextCodepoint()) |codepoint| {
         const glyph = font.codepointGlyphIndex(codepoint);
-        const char_bitmap, const metrics = try font.rasterize(gpa, glyph, scale, scale);
+        const char_bitmap, const w, const h, const metrics = try font.rasterize(gpa, glyph, scale, scale);
         defer gpa.free(char_bitmap);
 
-        const cy: i32 = vmetrics.ascent + @as(i16, @intCast(metrics.ymin));
+        const cy: f32 = vmetrics.ascent + metrics.ymin;
 
-        blit(char_bitmap, bitmap, @intCast(x.* + metrics.left_side_bearing), @intCast(cy + y.*), metrics.width, metrics.height, bitmap_width);
+        blit(char_bitmap, bitmap, @trunc(x.* + metrics.left_side_bearing), @trunc(cy + y.*), w, h, bitmap_width);
         x.* += metrics.advance_width;
     }
 }

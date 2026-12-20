@@ -14,23 +14,24 @@ pub const Font = struct {
         };
     }
 
-    pub fn rasterize(f: *const Font, gpa: Allocator, glyph: u16, scale_x: f32, scale_y: f32) !struct { []align(8) u8, GlyphMetrics } {
+    pub fn rasterize(f: *const Font, gpa: Allocator, glyph: u16, scale_x: f32, scale_y: f32) !struct { []align(8) u8, u32, u32, GlyphMetrics } {
         const metrics = try f.glyphMetrics(glyph, scale_x, scale_y);
-        const bitmap: []align(8) u8 = try gpa.alignedAlloc(u8, .@"8", metrics.width * metrics.height);
+        const bitmap_metrics = BitmapMetrics.from(metrics);
+        const bitmap: []align(8) u8 = try gpa.alignedAlloc(u8, .@"8", bitmap_metrics.width * bitmap_metrics.height);
 
         // TODO: Flip characters when the scale is negative
-        if (scale_x <= 0 or scale_y <= 0) return .{ bitmap, metrics };
+        if (scale_x <= 0 or scale_y <= 0) return .{ bitmap, bitmap_metrics.width, bitmap_metrics.height, metrics };
 
         const m_lines, const v_lines = try f.flattenEdges(gpa, glyph, @min(scale_x, scale_y));
         defer gpa.free(m_lines);
         defer gpa.free(v_lines);
 
-        const raster = try Raster.init(gpa, bitmap, metrics.width, metrics.height);
+        const raster = try Raster.init(gpa, bitmap, bitmap_metrics.width, bitmap_metrics.height);
         defer raster.deinit(gpa);
-        raster.draw(m_lines, v_lines, metrics.scale_x, metrics.scale_y, metrics.offset_x, metrics.offset_y);
+        raster.draw(m_lines, v_lines, scale_x, scale_y, bitmap_metrics.offset_x, bitmap_metrics.offset_y);
         raster.fill();
 
-        return .{ bitmap, metrics };
+        return .{ bitmap, bitmap_metrics.width, bitmap_metrics.height, metrics };
     }
 
     pub fn flattenEdges(f: *const Font, gpa: Allocator, glyph: u16, scale: f32) !struct { []Edge, []Edge } {
@@ -53,49 +54,32 @@ pub const Font = struct {
 
     pub fn glyphMetrics(f: *const Font, glyph: u16, scale_x: f32, scale_y: f32) !GlyphMetrics {
         const box = f.parser.glyphBox(glyph) orelse Box.empty;
+        const hmetrics = try f.parser.glyphHorizontalMetrics(glyph);
 
         const xmin: f32 = @as(f32, @floatFromInt(box.x0)) * scale_x;
         const ymin: f32 = @as(f32, @floatFromInt(box.y0)) * scale_y;
-        const xmin_f: f32 = @floor(xmin);
-        const ymin_f: f32 = @floor(ymin);
-        const offset_x = xmin - xmin_f;
-        const offset_y = ymin - ymin_f;
+        const width: f32 = @as(f32, @floatFromInt(box.x1 - box.x0)) * scale_x;
+        const height: f32 = @as(f32, @floatFromInt(box.y1 - box.y0)) * scale_y;
 
-        const x0: i32 = @floor(xmin_f);
-        const y0: i32 = @floor(ymin_f);
-        const width: u32 = @ceil(@as(f32, @floatFromInt(box.x1 - box.x0)) * scale_x + offset_x);
-        const height: u32 = @ceil(@as(f32, @floatFromInt(box.y1 - box.y0)) * scale_y + offset_y);
-
-        const hmetrics = try f.glyphHorizontalMetrics(glyph, scale_x);
+        const advance_width = @as(f32, @floatFromInt(hmetrics.advance_width)) * scale_x;
+        const left_side_bearing = @as(f32, @floatFromInt(hmetrics.left_side_bearing)) * scale_x;
 
         return .{
-            .scale_x = scale_x,
-            .scale_y = scale_y,
-            .xmin = x0,
-            .ymin = y0,
+            .xmin = xmin,
+            .ymin = ymin,
             .width = width,
             .height = height,
-            .advance_width = @intCast(hmetrics.advance_width),
-            .left_side_bearing = @intCast(hmetrics.left_side_bearing),
-            .offset_x = offset_x,
-            .offset_y = offset_y,
+            .advance_width = advance_width,
+            .left_side_bearing = left_side_bearing,
         };
     }
 
-    pub fn glyphHorizontalMetrics(f: *const Font, glyph: u16, scale: f32) !HMetrics {
-        const m = try f.parser.glyphHorizontalMetrics(glyph);
-        return .{
-            .advance_width = @round(@as(f32, @floatFromInt(m.advance_width)) * scale),
-            .left_side_bearing = @round(@as(f32, @floatFromInt(m.left_side_bearing)) * scale),
-        };
-    }
-
-    pub fn verticalMetrics(f: *const Font, scale: f32) !VMetrics {
+    pub fn verticalMetrics(f: *const Font, scale_y: f32) !VMetrics {
         const m = try f.parser.verticalMetrics();
         return .{
-            .ascent = @round(@as(f32, @floatFromInt(m.ascent)) * scale),
-            .descent = @round(@as(f32, @floatFromInt(m.descent)) * scale),
-            .line_gap = @round(@as(f32, @floatFromInt(m.line_gap)) * scale),
+            .ascent = @as(f32, @floatFromInt(m.ascent)) * scale_y,
+            .descent = @as(f32, @floatFromInt(m.descent)) * scale_y,
+            .line_gap = @as(f32, @floatFromInt(m.line_gap)) * scale_y,
         };
     }
 
@@ -149,28 +133,42 @@ pub const Vertex = struct {
     }
 };
 
-pub const VMetrics = struct {
-    ascent: i16,
-    descent: i16,
-    line_gap: i16,
-};
-
-pub const HMetrics = struct {
-    advance_width: u16,
-    left_side_bearing: i16,
-};
-
 pub const GlyphMetrics = struct {
-    scale_x: f32,
-    scale_y: f32,
-    xmin: i32,
-    ymin: i32,
+    xmin: f32,
+    ymin: f32,
+    width: f32,
+    height: f32,
+    advance_width: f32,
+    left_side_bearing: f32,
+};
+
+pub const VMetrics = struct {
+    ascent: f32,
+    descent: f32,
+    line_gap: f32,
+};
+
+pub const BitmapMetrics = struct {
     width: u32,
     height: u32,
-    advance_width: i32,
-    left_side_bearing: i32,
     offset_x: f32,
     offset_y: f32,
+
+    pub fn from(metrics: GlyphMetrics) BitmapMetrics {
+        const xmin_f: f32 = @floor(metrics.xmin);
+        const ymin_f: f32 = @floor(metrics.ymin);
+        const offset_x = metrics.xmin - xmin_f;
+        const offset_y = metrics.ymin - ymin_f;
+        const width: u32 = @ceil(metrics.width + offset_x);
+        const height: u32 = @ceil(metrics.height + offset_y);
+
+        return .{
+            .offset_x = offset_x,
+            .offset_y = offset_y,
+            .width = width,
+            .height = height,
+        };
+    }
 };
 
 pub const Box = struct {

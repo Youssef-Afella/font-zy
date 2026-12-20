@@ -5,8 +5,8 @@ const font_zy = @import("font-zy");
 
 const Font = font_zy.Font;
 const Edge = font_zy.Edge;
+const BitmapMetrics = font_zy.BitmapMetrics;
 const Raster = font_zy.Raster;
-const GlyphMetrics = font_zy.GlyphMetrics;
 
 pub fn main(init: std.process.Init) !void {
     const gpa = init.gpa;
@@ -42,10 +42,11 @@ pub fn main(init: std.process.Init) !void {
     std.debug.print("VLines: {}, MLines: {}\n", .{ v_lines.len, m_lines.len });
 
     //Allocations are excluded from the benchmark (zeroing is not)
-    const bitmap = try gpa.alignedAlloc(u8, .@"8", metrics.width * metrics.height);
+    const bitmap_metrics = BitmapMetrics.from(metrics);
+    const bitmap = try gpa.alignedAlloc(u8, .@"8", bitmap_metrics.width * bitmap_metrics.height);
     defer gpa.free(bitmap);
 
-    const raster = try Raster.init(gpa, bitmap, metrics.width, metrics.height);
+    const raster = try Raster.init(gpa, bitmap, bitmap_metrics.width, bitmap_metrics.height);
     defer raster.deinit(gpa);
 
     // Benchmark ---------------------------------------------------------------------
@@ -56,7 +57,7 @@ pub fn main(init: std.process.Init) !void {
 
     for (0..warmup_iters) |_| {
         @memset(raster.b, 0);
-        raster.draw(m_lines, v_lines, metrics.scale_x, metrics.scale_y, metrics.offset_x, metrics.offset_y);
+        raster.draw(m_lines, v_lines, scale, scale, bitmap_metrics.offset_x, bitmap_metrics.offset_y);
         raster.fill();
     }
 
@@ -65,7 +66,7 @@ pub fn main(init: std.process.Init) !void {
         const t0: f64 = @floatFromInt(std.Io.Clock.now(.awake, init.io).toNanoseconds());
         for (0..batch_size) |_| {
             @memset(raster.b, 0);
-            raster.draw(m_lines, v_lines, metrics.scale_x, metrics.scale_y, metrics.offset_x, metrics.offset_y);
+            raster.draw(m_lines, v_lines, scale, scale, bitmap_metrics.offset_x, bitmap_metrics.offset_y);
             raster.fill();
         }
         const t1: f64 = @floatFromInt(std.Io.Clock.now(.awake, init.io).toNanoseconds());
@@ -81,8 +82,8 @@ pub fn main(init: std.process.Init) !void {
 
     //Rendering an extra one to pgm ---------------------------------------------------
     {
-        try dumpPGM(init.io, bitmap, metrics.width, metrics.height, "bench-result.pgm");
-        std.debug.print("bitmap: {}x{} px\n\n", .{ metrics.width, metrics.height });
+        try dumpPGM(init.io, bitmap, bitmap_metrics.width, bitmap_metrics.height, "bench-result.pgm");
+        std.debug.print("bitmap: {}x{} px\n\n", .{ bitmap_metrics.width, bitmap_metrics.height });
     }
 }
 

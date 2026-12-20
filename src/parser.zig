@@ -5,8 +5,6 @@ const std = @import("std");
 const Allocator = std.mem.Allocator;
 
 const Box = @import("font.zig").Box;
-const VMetrics = @import("font.zig").VMetrics;
-const HMetrics = @import("font.zig").HMetrics;
 const Vertex = @import("font.zig").Vertex;
 
 pub const Parser = struct {
@@ -646,6 +644,17 @@ const Tables = enum {
         const a: u32 = @bitCast(arr);
         return if (@import("builtin").cpu.arch.endian() == .little) @byteSwap(a) else a;
     }
+};
+
+pub const VMetrics = struct {
+    ascent: i16,
+    descent: i16,
+    line_gap: i16,
+};
+
+pub const HMetrics = struct {
+    advance_width: u16,
+    left_side_bearing: i16,
 };
 
 // ---
