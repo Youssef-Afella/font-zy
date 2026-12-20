@@ -27,7 +27,7 @@ pub fn main(init: std.process.Init) !void {
 
     // Config -------------------------------------------------------------------
     const character = 'g';
-    const size = 20;
+    const size = 40;
 
     // Parsing ------------------------------------------------------------------
     const font = try Font.load(font_bytes);

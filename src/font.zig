@@ -76,6 +76,7 @@ pub const Font = struct {
             .width = width,
             .height = height,
             .advance_width = @intCast(hmetrics.advance_width),
+            .left_side_bearing = @intCast(hmetrics.left_side_bearing),
             .offset_x = offset_x,
             .offset_y = offset_y,
         };
@@ -167,6 +168,7 @@ pub const GlyphMetrics = struct {
     width: u32,
     height: u32,
     advance_width: i32,
+    left_side_bearing: i32,
     offset_x: f32,
     offset_y: f32,
 };

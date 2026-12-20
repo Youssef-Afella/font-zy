@@ -48,8 +48,8 @@ fn textLine(gpa: Allocator, font: *const Font, bitmap: []u8, bitmap_width: u32, 
         defer gpa.free(char_bitmap);
 
         const cy: i32 = vmetrics.ascent + @as(i16, @intCast(metrics.ymin));
-        blit(char_bitmap, bitmap, @intCast(x.*), @intCast(cy + y.*), metrics.width, metrics.height, bitmap_width);
 
+        blit(char_bitmap, bitmap, @intCast(x.* + metrics.left_side_bearing), @intCast(cy + y.*), metrics.width, metrics.height, bitmap_width);
         x.* += metrics.advance_width;
     }
 }

@@ -23,6 +23,7 @@ pub fn build(b: *std.Build) void {
                 .{ .name = "font-zy", .module = mod },
             },
         }),
+        .use_llvm = if (optimize == .debug) false else true,
     });
     b.installArtifact(bench);
 
@@ -44,6 +45,7 @@ pub fn build(b: *std.Build) void {
                 .{ .name = "font-zy", .module = mod },
             },
         }),
+        .use_llvm = if (optimize == .debug) false else true,
     });
     b.installArtifact(example);
 
@@ -64,6 +66,7 @@ pub fn build(b: *std.Build) void {
                 .{ .name = "font-zy", .module = mod },
             },
         }),
+        .use_llvm = if (optimize == .debug) false else true,
     });
     b.installArtifact(tests);
 
