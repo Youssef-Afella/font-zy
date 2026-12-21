@@ -3,9 +3,7 @@ const Allocator = std.mem.Allocator;
 
 const Font = @import("font.zig").Font;
 const Vertex = @import("font.zig").Vertex;
-const Point = @import("font.zig").Point;
 const Edge = @import("font.zig").Edge;
-const Glyph = @import("font.zig").Glyph;
 const Box = @import("font.zig").Box;
 
 pub const FlatCurves = struct {
@@ -36,7 +34,7 @@ pub fn toEdgeList(gpa: Allocator, vertices: []Vertex, box: Box, scale: f32) !str
     const width: f32 = @floatFromInt(box.x1 - box.x0);
     const height: f32 = @floatFromInt(box.y1 - box.y0);
 
-    if (width < 0 or height < 0) return .{ &.{}, &.{} };
+    if (width <= 0 or height <= 0) return .{ &.{}, &.{} };
 
     const edge_alloc_n = n: {
         var n: u32 = 1;
@@ -176,3 +174,12 @@ fn tesselateQuadratic(gpa: Allocator, points: *std.ArrayList(Point), x0: f32, y0
         }
     }
 }
+
+// ---
+// Types
+// ---
+
+pub const Point = struct {
+    x: f32,
+    y: f32,
+};

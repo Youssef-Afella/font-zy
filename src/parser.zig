@@ -674,6 +674,7 @@ const ParseError = error{
 // ---
 // Utility functions
 // ---
+
 inline fn readInt(comptime T: type, buffer: *const [@divExact(@typeInfo(T).int.bits, 8)]u8) T {
     const v: T = @bitCast(buffer.*);
     return @byteSwap(v);

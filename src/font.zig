@@ -69,7 +69,7 @@ pub const Font = struct {
         return try Geom.toEdgeList(gpa, vertices, box, scale);
     }
 
-    pub fn codepointGlyphIndex(f: *const Font, codepoint: u21) u16 {
+    pub fn glyphIndex(f: *const Font, codepoint: u21) u16 {
         const index = f.parser.codepointGlyphIndex(codepoint);
         return if (index) |i| i else 0;
     }
@@ -103,11 +103,6 @@ pub const Font = struct {
 // Types
 // ---
 
-pub const Point = struct {
-    x: f32,
-    y: f32,
-};
-
 pub const Edge = struct {
     x0: f32,
     y0: f32,
@@ -139,6 +134,10 @@ pub const GlyphBitmap = struct {
     pixels: []align(8) u8,
     width: u32,
     height: u32,
+
+    pub fn deinit(gb: *const GlyphBitmap, gpa: Allocator) void {
+        gpa.free(gb.pixels);
+    }
 };
 
 pub const VMetrics = struct {

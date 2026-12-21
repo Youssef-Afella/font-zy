@@ -1,8 +1,8 @@
-// The benchmark I used to compair my lib against fontdue.
+// The benchmark I used to compair my lib against fontdue
 // I tried to exclude anything related to memory allocations since I don't have an idea about the convention used by rust
-// also I dont think we are interested in compairing speed of mem allocations here.
-// I'm not a rust expert so please if I'm doing anything wrong that could disfavor the lib in the benchmark please let me know.
+// I'm not a rust expert so please if I'm doing anything wrong that could disfavor the lib in the benchmark please let me know
 // Running this will require some edits in the lib regarding the permissions and the function for accumulation (get_bitmap_no_alloc)
+
 
 /*
 #[allow(clippy::uninit_vec)]
@@ -56,12 +56,30 @@ use std::io::Write;
 use std::time::Instant;
 
 fn main() {
+
     // Config -----------------------------------------------------------------
-    let character = 'g';
-    let size: f32 = 40.0;
+    let mut character = 'g';
+    let mut size: f32 = 40.0;
+    let args: Vec<String> = std::env::args().collect();
+    if args.len() == 3 {
+        match args[1].parse::<f32>() {
+            Ok(number) => {
+                size = number;
+            }
+            Err(_) => {}
+        }
+
+        match args[2].parse::<char>() {
+            Ok(c) => {
+                character = c;
+            }
+            Err(_) => {}
+        }
+    }
+
 
     // Parsing ----------------------------------------------------------------
-    let font_bytes = std::fs::read("src/Roboto-Regular.ttf").unwrap();
+    let font_bytes: &[u8] = include_bytes!("Roboto/Roboto-Regular.ttf");
     let font = Font::from_bytes(
         font_bytes,
         FontSettings {
@@ -72,7 +90,6 @@ fn main() {
     .unwrap();
 
     let glyph_index = font.lookup_glyph_index(character);
-
     let glyph = &font.glyphs[glyph_index as usize];
     let scale = font.scale_factor(size);
     let (metrics, offset_x, offset_y) = font.metrics_raw(scale, glyph, 0.0);
@@ -89,11 +106,9 @@ fn main() {
     };
     let mut canvas = Raster::new(metrics.width, metrics.height);
 
-    print!("VLines: {}, MLines: {}\n", glyph.v_lines.len(), glyph.m_lines.len());
-
     // Benchmark --------------------------------------------------------------
     const WARMUP_ITERS: usize = 5000;
-    const SAMPLE_COUNT: usize = 101;
+    const SAMPLE_COUNT: usize = 301;
     const BATCH_SIZE: usize = 1000;
 
     for _ in 0..WARMUP_ITERS {
@@ -120,9 +135,15 @@ fn main() {
 
     samples.sort_by(|a, b| a.partial_cmp(b).unwrap());
 
+    print!(
+        "VLines: {}, MLines: {}\n",
+        glyph.v_lines.len(),
+        glyph.m_lines.len()
+    );
     println!(
-        "Size {} : min {:.3} us | median {:.3} us | p90 {:.3} us | max {:.3} us",
+        "Size {} Char {} : min {:.3} us | median {:.3} us | p90 {:.3} us | max {:.3} us",
         size,
+        character,
         samples[0],
         samples[SAMPLE_COUNT / 2],
         samples[SAMPLE_COUNT * 9 / 10],
@@ -131,7 +152,7 @@ fn main() {
 
     // Dump to PGM ----------------------------------------
     dump_pgm(&b, metrics.width, metrics.height, "result.pgm");
-    println!("bitmap: {}x{} px\n", metrics.width, metrics.height);
+    println!("Bitmap: {}x{} px\n", metrics.width, metrics.height);
 }
 
 fn dump_pgm(bitmap: &[u8], width: usize, height: usize, filename: &str) {

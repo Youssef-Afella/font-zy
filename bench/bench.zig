@@ -8,31 +8,31 @@ const Edge = font_zy.Edge;
 const BitmapMetrics = font_zy.BitmapMetrics;
 const Raster = font_zy.Raster;
 
+pub fn tryParseArgs(init: std.process.Init, char: *u21, size: *f32) void {
+    const args = init.minimal.args.toSlice(init.arena.allocator()) catch return;
+    if (args.len == 3) {
+        size.* = std.fmt.parseFloat(f32, args[1]) catch return;
+
+        const unicode = std.unicode.Utf8View.init(args[2]) catch return;
+        var it = unicode.iterator();
+        char.* = it.nextCodepoint() orelse return;
+    }
+}
+
 pub fn main(init: std.process.Init) !void {
     const gpa = init.gpa;
 
-    //const arg = (try init.minimal.args.toSlice(gpa))[1];
-    //const val = std.fmt.parseFloat(f32, arg) catch |err| {
-    //    std.debug.print("Failed to parse '{s}' as int: {}\n", .{ arg, err });
-    //    return;
-    //};
-
-    const font_bytes = try std.Io.Dir.cwd().readFileAlloc(
-        init.io,
-        "fonts/Roboto/Roboto-Regular.ttf",
-        gpa,
-        .limited(10 * 1024 * 1024),
-    );
-    defer gpa.free(font_bytes);
-
     // Config -------------------------------------------------------------------
-    const character = 'g';
-    const size = 40;
+    var character: u21 = 'g';
+    var size: f32 = 40;
+    tryParseArgs(init, &character, &size); // Tries to parse properties from args, if it fails, falls back to the defaults
 
     // Parsing ------------------------------------------------------------------
+    const font_bytes = @embedFile("Roboto/Roboto-Regular.ttf");
+
     const font = try Font.load(font_bytes);
     const scale = try font.scaleForEm(size);
-    const index = font.codepointGlyphIndex(character);
+    const index = font.glyphIndex(character);
     const metrics = try font.glyphMetrics(index, scale, scale);
 
     //Pre-tesselating the edges
@@ -58,7 +58,7 @@ pub fn main(init: std.process.Init) !void {
     // Benchmark ---------------------------------------------------------------------
     // Steps timed here are : Edges transform, Zeroing, Rasterizing, Accumulation
     const warmup_iters = 5000;
-    const sample_count = 301;
+    const sample_count = 133;
     const batch_size = 1000;
 
     for (0..warmup_iters) |_| {
@@ -82,14 +82,14 @@ pub fn main(init: std.process.Init) !void {
     std.mem.sort(f64, &samples, {}, std.sort.asc(f64));
 
     std.debug.print(
-        "Size {} : min {} us | median {} us | p90 {d} us | max {} us\n",
-        .{ size, samples[0], samples[sample_count / 2], samples[sample_count * 9 / 10], samples[sample_count - 1] },
+        "Size {} Char {u} : min {} us | median {} us | p90 {d} us | max {} us\n",
+        .{ size, character, samples[0], samples[sample_count / 2], samples[sample_count * 9 / 10], samples[sample_count - 1] },
     );
 
     //Rendering an extra one to pgm ---------------------------------------------------
     {
         try dumpPGM(init.io, bitmap, width, height, "bench-result.pgm");
-        std.debug.print("bitmap: {}x{} px\n\n", .{ width, height });
+        std.debug.print("Bitmap: {}x{} px\n\n", .{ width, height });
     }
 }
 

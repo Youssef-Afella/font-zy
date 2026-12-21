@@ -16,7 +16,7 @@ pub fn build(b: *std.Build) void {
     const bench = b.addExecutable(.{
         .name = "font-zy-bench",
         .root_module = b.createModule(.{
-            .root_source_file = b.path("bench/main.zig"),
+            .root_source_file = b.path("bench/bench.zig"),
             .target = target,
             .optimize = optimize,
             .imports = &.{
@@ -38,7 +38,7 @@ pub fn build(b: *std.Build) void {
     const example = b.addExecutable(.{
         .name = "font-zy-example",
         .root_module = b.createModule(.{
-            .root_source_file = b.path("example/main.zig"),
+            .root_source_file = b.path("example/example.zig"),
             .target = target,
             .optimize = optimize,
             .imports = &.{

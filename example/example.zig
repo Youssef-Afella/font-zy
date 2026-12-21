@@ -12,10 +12,8 @@ pub fn main(init: std.process.Init) !void {
     defer gpa.free(bitmap);
     @memset(bitmap, 0);
 
-    const jbm_bold_bytes = try std.Io.Dir.cwd().readFileAlloc(init.io, "fonts/JetBrainsMono/JetBrainsMono-Bold.ttf", gpa, .limited(10 * 1024 * 1024));
-    const jbm_medium_bytes = try std.Io.Dir.cwd().readFileAlloc(init.io, "fonts/JetBrainsMono/JetBrainsMono-Medium.ttf", gpa, .limited(10 * 1024 * 1024));
-    defer gpa.free(jbm_bold_bytes);
-    defer gpa.free(jbm_medium_bytes);
+    const jbm_bold_bytes = @embedFile("JetBrainsMono/JetBrainsMono-Bold.ttf");
+    const jbm_medium_bytes = @embedFile("JetBrainsMono/JetBrainsMono-Medium.ttf");
 
     const jbm_bold = try Font.load(jbm_bold_bytes);
     const jbm_medium = try Font.load(jbm_medium_bytes);
@@ -44,13 +42,13 @@ fn textLine(gpa: Allocator, font: *const Font, surface: []u8, surface_width: u32
     var it = (try std.unicode.Utf8View.init(text)).iterator();
 
     while (it.nextCodepoint()) |codepoint| {
-        const index = font.codepointGlyphIndex(codepoint);
+        const index = font.glyphIndex(codepoint);
         const metrics = try font.glyphMetrics(index, scale, scale);
 
         const px = x.* + metrics.xmin;
         const py = y.* + vmetrics.ascent + metrics.ymin;
         const bitmap = try font.glyphRasterize(gpa, &metrics, index, px, py);
-        defer gpa.free(bitmap.pixels);
+        defer bitmap.deinit(gpa);
 
         blit(bitmap.pixels, surface, @trunc(px), @trunc(py), bitmap.width, bitmap.height, surface_width);
         x.* += metrics.advance_width;
