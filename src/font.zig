@@ -14,64 +14,67 @@ pub const Font = struct {
         };
     }
 
-    pub fn rasterize(f: *const Font, gpa: Allocator, glyph: u16, scale_x: f32, scale_y: f32) !struct { []align(8) u8, u32, u32, GlyphMetrics } {
-        const metrics = try f.glyphMetrics(glyph, scale_x, scale_y);
-        const bitmap_metrics = BitmapMetrics.from(metrics);
-        const bitmap: []align(8) u8 = try gpa.alignedAlloc(u8, .@"8", bitmap_metrics.width * bitmap_metrics.height);
+    pub fn glyphMetrics(f: *const Font, glyph_index: u16, scale_x: f32, scale_y: f32) !GlyphMetrics {
+        const hmetrics = try f.parser.glyphHorizontalMetrics(glyph_index);
+        const box = f.parser.glyphBox(glyph_index) orelse Box.empty;
 
+        return .{
+            .scale_x = scale_x,
+            .scale_y = scale_y,
+            .xmin = @as(f32, @floatFromInt(box.x0)) * scale_x,
+            .ymin = @as(f32, @floatFromInt(box.y0)) * scale_y,
+            .width = @as(f32, @floatFromInt(box.x1 - box.x0)) * scale_x,
+            .height = @as(f32, @floatFromInt(box.y1 - box.y0)) * scale_y,
+            .advance_width = @as(f32, @floatFromInt(hmetrics.advance_width)) * scale_x,
+            .left_side_bearing = @as(f32, @floatFromInt(hmetrics.left_side_bearing)) * scale_x,
+        };
+    }
+
+    pub fn glyphRasterize(f: *const Font, gpa: Allocator, metrics: *const GlyphMetrics, glyph_index: u16, px: f32, py: f32) !GlyphBitmap {
         // TODO: Flip characters when the scale is negative
-        if (scale_x <= 0 or scale_y <= 0) return .{ bitmap, bitmap_metrics.width, bitmap_metrics.height, metrics };
+        if (metrics.scale_x <= 0 or metrics.scale_y <= 0)
+            return .{ .pixels = &.{}, .width = 0, .height = 0 };
 
-        const m_lines, const v_lines = try f.flattenEdges(gpa, glyph, @min(scale_x, scale_y));
+        const xmin_f: f32 = @floor(metrics.xmin + px);
+        const ymin_f: f32 = @floor(metrics.ymin + py);
+        const offset_x = metrics.xmin + px - xmin_f;
+        const offset_y = metrics.ymin + py - ymin_f;
+        const width: u32 = @ceil(metrics.width + offset_x);
+        const height: u32 = @ceil(metrics.height + offset_y);
+
+        const m_lines, const v_lines = try f.glyphEdges(gpa, glyph_index, @min(metrics.scale_x, metrics.scale_y));
         defer gpa.free(m_lines);
         defer gpa.free(v_lines);
 
-        const raster = try Raster.init(gpa, bitmap, bitmap_metrics.width, bitmap_metrics.height);
+        const bitmap: []align(8) u8 = try gpa.alignedAlloc(u8, .@"8", width * height);
+        const raster = try Raster.init(gpa, bitmap, width, height);
         defer raster.deinit(gpa);
-        raster.draw(m_lines, v_lines, scale_x, scale_y, bitmap_metrics.offset_x, bitmap_metrics.offset_y);
+
+        raster.draw(m_lines, v_lines, metrics.scale_x, metrics.scale_y, offset_x, offset_y);
         raster.fill();
 
-        return .{ bitmap, bitmap_metrics.width, bitmap_metrics.height, metrics };
+        return .{
+            .pixels = bitmap,
+            .width = width,
+            .height = height,
+        };
     }
 
-    pub fn flattenEdges(f: *const Font, gpa: Allocator, glyph: u16, scale: f32) !struct { []Edge, []Edge } {
-        const box = f.parser.glyphBox(glyph) orelse Box.empty;
-
-        const vertices = try f.parser.glyphShape(gpa, glyph);
+    pub fn glyphEdges(f: *const Font, gpa: Allocator, glyph_index: u16, scale: f32) !struct { []Edge, []Edge } {
+        const vertices = try f.parser.glyphShape(gpa, glyph_index);
         defer gpa.free(vertices);
 
         if (vertices.len == 0) {
             return .{ &.{}, &.{} };
         }
 
-        return try Geom.getEdgeList(gpa, vertices, scale, box);
+        const box = f.parser.glyphBox(glyph_index) orelse Box.empty;
+        return try Geom.toEdgeList(gpa, vertices, box, scale);
     }
 
     pub fn codepointGlyphIndex(f: *const Font, codepoint: u21) u16 {
         const index = f.parser.codepointGlyphIndex(codepoint);
         return if (index) |i| i else 0;
-    }
-
-    pub fn glyphMetrics(f: *const Font, glyph: u16, scale_x: f32, scale_y: f32) !GlyphMetrics {
-        const box = f.parser.glyphBox(glyph) orelse Box.empty;
-        const hmetrics = try f.parser.glyphHorizontalMetrics(glyph);
-
-        const xmin: f32 = @as(f32, @floatFromInt(box.x0)) * scale_x;
-        const ymin: f32 = @as(f32, @floatFromInt(box.y0)) * scale_y;
-        const width: f32 = @as(f32, @floatFromInt(box.x1 - box.x0)) * scale_x;
-        const height: f32 = @as(f32, @floatFromInt(box.y1 - box.y0)) * scale_y;
-
-        const advance_width = @as(f32, @floatFromInt(hmetrics.advance_width)) * scale_x;
-        const left_side_bearing = @as(f32, @floatFromInt(hmetrics.left_side_bearing)) * scale_x;
-
-        return .{
-            .xmin = xmin,
-            .ymin = ymin,
-            .width = width,
-            .height = height,
-            .advance_width = advance_width,
-            .left_side_bearing = left_side_bearing,
-        };
     }
 
     pub fn verticalMetrics(f: *const Font, scale_y: f32) !VMetrics {
@@ -117,23 +120,17 @@ pub const Edge = struct {
 
 pub const Vertex = struct {
     t: Type,
-    x: i16,
-    y: i16,
-    cx: i16,
-    cy: i16,
+    x: f32,
+    y: f32,
+    cx: f32,
+    cy: f32,
 
     pub const Type = enum(u8) { vmove = 1, vline = 2, vquad = 3, _ };
-
-    pub fn set(v: *Vertex, t: Type, x: i32, y: i32, cx: i32, cy: i32) void {
-        v.t = t;
-        v.x = @intCast(x);
-        v.y = @intCast(y);
-        v.cx = @intCast(cx);
-        v.cy = @intCast(cy);
-    }
 };
 
 pub const GlyphMetrics = struct {
+    scale_x: f32,
+    scale_y: f32,
     xmin: f32,
     ymin: f32,
     width: f32,
@@ -142,33 +139,16 @@ pub const GlyphMetrics = struct {
     left_side_bearing: f32,
 };
 
+pub const GlyphBitmap = struct {
+    pixels: []align(8) u8,
+    width: u32,
+    height: u32,
+};
+
 pub const VMetrics = struct {
     ascent: f32,
     descent: f32,
     line_gap: f32,
-};
-
-pub const BitmapMetrics = struct {
-    width: u32,
-    height: u32,
-    offset_x: f32,
-    offset_y: f32,
-
-    pub fn from(metrics: GlyphMetrics) BitmapMetrics {
-        const xmin_f: f32 = @floor(metrics.xmin);
-        const ymin_f: f32 = @floor(metrics.ymin);
-        const offset_x = metrics.xmin - xmin_f;
-        const offset_y = metrics.ymin - ymin_f;
-        const width: u32 = @ceil(metrics.width + offset_x);
-        const height: u32 = @ceil(metrics.height + offset_y);
-
-        return .{
-            .offset_x = offset_x,
-            .offset_y = offset_y,
-            .width = width,
-            .height = height,
-        };
-    }
 };
 
 pub const Box = struct {

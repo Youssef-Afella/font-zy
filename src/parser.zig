@@ -390,17 +390,17 @@ pub const Parser = struct {
                 if (comp_verts.len > 0) {
                     for (comp_verts) |*v| {
                         {
-                            const x: f32 = @floatFromInt(v.x);
-                            const y: f32 = @floatFromInt(v.y);
+                            const x: f32 = v.x;
+                            const y: f32 = v.y;
 
-                            v.x = clampedTrunc(i16, @as(f32, m * (mtx[0] * x + mtx[2] * y + mtx[4])));
-                            v.y = clampedTrunc(i16, n * (mtx[1] * x + mtx[3] * y + mtx[5]));
+                            v.x = m * (mtx[0] * x + mtx[2] * y + mtx[4]);
+                            v.y = n * (mtx[1] * x + mtx[3] * y + mtx[5]);
                         }
                         {
-                            const x: f32 = @floatFromInt(v.cx);
-                            const y: f32 = @floatFromInt(v.cy);
-                            v.cx = clampedTrunc(i16, m * (mtx[0] * x + mtx[2] * y + mtx[4]));
-                            v.cy = clampedTrunc(i16, n * (mtx[1] * x + mtx[3] * y + mtx[5]));
+                            const x: f32 = v.cx;
+                            const y: f32 = v.cy;
+                            v.cx = m * (mtx[0] * x + mtx[2] * y + mtx[4]);
+                            v.cy = n * (mtx[1] * x + mtx[3] * y + mtx[5]);
                         }
                     }
                     try vertices.appendSlice(gpa, comp_verts);
@@ -478,7 +478,7 @@ pub const Parser = struct {
                         coords += 2;
                     }
                 }
-                raw_vertices[i].x = @truncate(x);
+                raw_vertices[i].x = @floatFromInt(x);
             }
         }
 
@@ -498,7 +498,7 @@ pub const Parser = struct {
                         coords += 2;
                     }
                 }
-                raw_vertices[i].y = @truncate(y);
+                raw_vertices[i].y = @floatFromInt(y);
             }
         }
 
@@ -513,17 +513,17 @@ pub const Parser = struct {
             }
 
             const start_flags = @backingInt(raw_vertices[contour_start].t);
-            const start_x: i32 = raw_vertices[contour_start].x;
-            const start_y: i32 = raw_vertices[contour_start].y;
+            const start_x = raw_vertices[contour_start].x;
+            const start_y = raw_vertices[contour_start].y;
             const start_is_off = (start_flags & 1) == 0;
 
-            var first_on_curve_x: i32 = 0;
-            var first_on_curve_y: i32 = 0;
+            var first_on_curve_x: f32 = 0;
+            var first_on_curve_y: f32 = 0;
             { // Handling the first point
                 if (start_is_off) {
                     if ((@backingInt(raw_vertices[contour_start + 1].t) & 1) == 0) {
-                        first_on_curve_x = (start_x + raw_vertices[contour_start + 1].x) >> 1;
-                        first_on_curve_y = (start_y + raw_vertices[contour_start + 1].y) >> 1;
+                        first_on_curve_x = (start_x + raw_vertices[contour_start + 1].x) * 0.5;
+                        first_on_curve_y = (start_y + raw_vertices[contour_start + 1].y) * 0.5;
                     } else {
                         first_on_curve_x = raw_vertices[contour_start + 1].x;
                         first_on_curve_y = raw_vertices[contour_start + 1].y;
@@ -532,32 +532,32 @@ pub const Parser = struct {
                     first_on_curve_x = start_x;
                     first_on_curve_y = start_y;
                 }
-                vertices[n_vertices].set(.vmove, first_on_curve_x, first_on_curve_y, 0, 0);
+                vertices[n_vertices] = .{ .t = .vmove, .x = first_on_curve_x, .y = first_on_curve_y, .cx = 0, .cy = 0 };
                 n_vertices += 1;
             }
 
             // Processing other points
-            var cx: i32 = 0;
-            var cy: i32 = 0;
+            var cx: f32 = 0;
+            var cy: f32 = 0;
             var was_off: bool = false;
             for (contour_start + 1..contour_end + 1) |j| {
                 const flags = @backingInt(raw_vertices[j].t);
-                const x: i32 = raw_vertices[j].x;
-                const y: i32 = raw_vertices[j].y;
+                const x = raw_vertices[j].x;
+                const y = raw_vertices[j].y;
                 const is_off = (flags & 1) == 0;
 
                 if (is_off) {
                     if (was_off) {
-                        vertices[n_vertices].set(.vquad, (cx + x) >> 1, (cy + y) >> 1, cx, cy);
+                        vertices[n_vertices] = .{ .t = .vquad, .x = (cx + x) * 0.5, .y = (cy + y) * 0.5, .cx = cx, .cy = cy };
                         n_vertices += 1;
                     }
                     cx = x;
                     cy = y;
                 } else {
                     if (was_off)
-                        vertices[n_vertices].set(.vquad, x, y, cx, cy)
+                        vertices[n_vertices] = .{ .t = .vquad, .x = x, .y = y, .cx = cx, .cy = cy }
                     else
-                        vertices[n_vertices].set(.vline, x, y, 0, 0);
+                        vertices[n_vertices] = .{ .t = .vline, .x = x, .y = y, .cx = 0, .cy = 0 };
                     n_vertices += 1;
                 }
 
@@ -567,17 +567,17 @@ pub const Parser = struct {
             { // Closing the contour
                 if (start_is_off) {
                     if (was_off) {
-                        vertices[n_vertices].set(.vquad, (cx + start_x) >> 1, (cy + start_y) >> 1, cx, cy);
+                        vertices[n_vertices] = .{ .t = .vquad, .x = (cx + start_x) * 0.5, .y = (cy + start_y) * 0.5, .cx = cx, .cy = cy };
                         n_vertices += 1;
                     }
-                    vertices[n_vertices].set(.vquad, first_on_curve_x, first_on_curve_y, start_x, start_y);
+                    vertices[n_vertices] = .{ .t = .vquad, .x = first_on_curve_x, .y = first_on_curve_y, .cx = start_x, .cy = start_y };
                     n_vertices += 1;
                 } else {
                     if (was_off) {
-                        vertices[n_vertices].set(.vquad, first_on_curve_x, first_on_curve_y, cx, cy);
+                        vertices[n_vertices] = .{ .t = .vquad, .x = first_on_curve_x, .y = first_on_curve_y, .cx = cx, .cy = cy };
                         n_vertices += 1;
                     } else {
-                        vertices[n_vertices].set(.vline, first_on_curve_x, first_on_curve_y, 0, 0);
+                        vertices[n_vertices] = .{ .t = .vline, .x = first_on_curve_x, .y = first_on_curve_y, .cx = 0, .cy = 0 };
                         n_vertices += 1;
                     }
                 }
@@ -674,19 +674,6 @@ const ParseError = error{
 // ---
 // Utility functions
 // ---
-fn clampedTrunc(comptime T: type, val: anytype) T {
-    const F = @TypeOf(val);
-    comptime {
-        if (@typeInfo(T) != .int)
-            @compileError("Expected an int target type, found " ++ @typeName(T));
-        if (@typeInfo(F) != .float)
-            @compileError("Expected a float value, found " ++ @typeName(F));
-    }
-
-    const min: F = @floatFromInt(std.math.minInt(T));
-    const max: F = @floatFromInt(std.math.maxInt(T));
-    return @trunc(@min(max, @max(val, min)));
-}
 inline fn readInt(comptime T: type, buffer: *const [@divExact(@typeInfo(T).int.bits, 8)]u8) T {
     const v: T = @bitCast(buffer.*);
     return @byteSwap(v);

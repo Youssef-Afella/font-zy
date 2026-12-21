@@ -17,11 +17,11 @@ pub fn main(init: std.process.Init) !void {
     for (0..100) |s| {
         const scale = @as(f32, @floatFromInt(s)) * 0.01;
         for (0..glyphCount) |i| {
-            const bitmap, const w, const h, const metrics = try font.rasterize(gpa, @truncate(i), scale, scale);
-            defer gpa.free(bitmap);
-            _ = metrics;
+            const metrics = try font.glyphMetrics(@truncate(i), scale, scale);
+            const bitmap = try font.glyphRasterize(gpa, &metrics, @truncate(i), 0, 0);
+            defer gpa.free(bitmap.pixels);
 
-            std.debug.print("Scale {d:.3}:   Glyph {d:>5} Passed! (Bitmap: {}x{})\n", .{ scale, i, w, h });
+            std.debug.print("Scale {d:.3}:   Glyph {d:>5} Passed! (Bitmap: {}x{})\n", .{ scale, i, bitmap.width, bitmap.height });
         }
     }
 }

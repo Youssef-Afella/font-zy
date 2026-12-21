@@ -32,21 +32,27 @@ pub fn main(init: std.process.Init) !void {
     // Parsing ------------------------------------------------------------------
     const font = try Font.load(font_bytes);
     const scale = try font.scaleForEm(size);
-    const glyph = font.codepointGlyphIndex(character);
-    const metrics = try font.glyphMetrics(glyph, scale, scale);
+    const index = font.codepointGlyphIndex(character);
+    const metrics = try font.glyphMetrics(index, scale, scale);
 
     //Pre-tesselating the edges
-    const m_lines, const v_lines = try font.flattenEdges(gpa, glyph, scale);
+    const m_lines, const v_lines = try font.glyphEdges(gpa, index, scale);
     defer gpa.free(m_lines);
     defer gpa.free(v_lines);
     std.debug.print("VLines: {}, MLines: {}\n", .{ v_lines.len, m_lines.len });
 
     //Allocations are excluded from the benchmark (zeroing is not)
-    const bitmap_metrics = BitmapMetrics.from(metrics);
-    const bitmap = try gpa.alignedAlloc(u8, .@"8", bitmap_metrics.width * bitmap_metrics.height);
+    const xmin_f: f32 = @floor(metrics.xmin);
+    const ymin_f: f32 = @floor(metrics.ymin);
+    const offset_x = metrics.xmin - xmin_f;
+    const offset_y = metrics.ymin - ymin_f;
+    const width: u32 = @ceil(metrics.width + offset_x);
+    const height: u32 = @ceil(metrics.height + offset_y);
+
+    const bitmap = try gpa.alignedAlloc(u8, .@"8", width * height);
     defer gpa.free(bitmap);
 
-    const raster = try Raster.init(gpa, bitmap, bitmap_metrics.width, bitmap_metrics.height);
+    const raster = try Raster.init(gpa, bitmap, width, height);
     defer raster.deinit(gpa);
 
     // Benchmark ---------------------------------------------------------------------
@@ -57,7 +63,7 @@ pub fn main(init: std.process.Init) !void {
 
     for (0..warmup_iters) |_| {
         @memset(raster.b, 0);
-        raster.draw(m_lines, v_lines, scale, scale, bitmap_metrics.offset_x, bitmap_metrics.offset_y);
+        raster.draw(m_lines, v_lines, scale, scale, offset_x, offset_y);
         raster.fill();
     }
 
@@ -66,7 +72,7 @@ pub fn main(init: std.process.Init) !void {
         const t0: f64 = @floatFromInt(std.Io.Clock.now(.awake, init.io).toNanoseconds());
         for (0..batch_size) |_| {
             @memset(raster.b, 0);
-            raster.draw(m_lines, v_lines, scale, scale, bitmap_metrics.offset_x, bitmap_metrics.offset_y);
+            raster.draw(m_lines, v_lines, scale, scale, offset_x, offset_y);
             raster.fill();
         }
         const t1: f64 = @floatFromInt(std.Io.Clock.now(.awake, init.io).toNanoseconds());
@@ -82,8 +88,8 @@ pub fn main(init: std.process.Init) !void {
 
     //Rendering an extra one to pgm ---------------------------------------------------
     {
-        try dumpPGM(init.io, bitmap, bitmap_metrics.width, bitmap_metrics.height, "bench-result.pgm");
-        std.debug.print("bitmap: {}x{} px\n\n", .{ bitmap_metrics.width, bitmap_metrics.height });
+        try dumpPGM(init.io, bitmap, width, height, "bench-result.pgm");
+        std.debug.print("bitmap: {}x{} px\n\n", .{ width, height });
     }
 }
 

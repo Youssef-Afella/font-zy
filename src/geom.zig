@@ -5,6 +5,7 @@ const Font = @import("font.zig").Font;
 const Vertex = @import("font.zig").Vertex;
 const Point = @import("font.zig").Point;
 const Edge = @import("font.zig").Edge;
+const Glyph = @import("font.zig").Glyph;
 const Box = @import("font.zig").Box;
 
 pub const FlatCurves = struct {
@@ -23,18 +24,18 @@ pub const FlatCurves = struct {
     }
 };
 
-pub fn getEdgeList(gpa: Allocator, vertices: []Vertex, scale: f32, rect: Box) !struct { []Edge, []Edge } {
+pub fn toEdgeList(gpa: Allocator, vertices: []Vertex, box: Box, scale: f32) !struct { []Edge, []Edge } {
     var curves = try flattenCurves(gpa, vertices, 6.0 / scale);
     defer curves.deinit(gpa);
 
-    return try toEdgeList(gpa, curves.points, curves.contour_lengths, rect);
-}
+    const pts = curves.points;
+    const wcount = curves.contour_lengths;
 
-fn toEdgeList(gpa: Allocator, pts: []Point, wcount: []u32, rect: Box) !struct { []Edge, []Edge } {
-    const xmin: f32 = @floatFromInt(rect.x0);
-    const ymin: f32 = @floatFromInt(rect.y0);
-    const width: f32 = @floatFromInt(rect.x1 - rect.x0);
-    const height: f32 = @floatFromInt(rect.y1 - rect.y0);
+    const xmin: f32 = @floatFromInt(box.x0);
+    const ymin: f32 = @floatFromInt(box.y0);
+    const width: f32 = @floatFromInt(box.x1 - box.x0);
+    const height: f32 = @floatFromInt(box.y1 - box.y0);
+
     if (width < 0 or height < 0) return .{ &.{}, &.{} };
 
     const edge_alloc_n = n: {
@@ -113,8 +114,8 @@ fn flattenCurves(gpa: Allocator, vertices: []const Vertex, max_area: f32) !FlatC
                 continue :sw .vline;
             },
             .vline => {
-                x = @floatFromInt(v.x);
-                y = @floatFromInt(v.y);
+                x = v.x;
+                y = v.y;
                 try points.append(gpa, .{ .x = x, .y = y });
             },
             .vquad => {
@@ -123,14 +124,14 @@ fn flattenCurves(gpa: Allocator, vertices: []const Vertex, max_area: f32) !FlatC
                     &points,
                     x,
                     y,
-                    @as(f32, @floatFromInt(v.cx)),
-                    @as(f32, @floatFromInt(v.cy)),
-                    @as(f32, @floatFromInt(v.x)),
-                    @as(f32, @floatFromInt(v.y)),
+                    v.cx,
+                    v.cy,
+                    v.x,
+                    v.y,
                     max_area,
                 );
-                x = @floatFromInt(v.x);
-                y = @floatFromInt(v.y);
+                x = v.x;
+                y = v.y;
             },
             _ => continue,
         }
