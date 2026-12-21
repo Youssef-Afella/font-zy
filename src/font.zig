@@ -26,7 +26,6 @@ pub const Font = struct {
             .width = @as(f32, @floatFromInt(box.x1 - box.x0)) * scale_x,
             .height = @as(f32, @floatFromInt(box.y1 - box.y0)) * scale_y,
             .advance_width = @as(f32, @floatFromInt(hmetrics.advance_width)) * scale_x,
-            .left_side_bearing = @as(f32, @floatFromInt(hmetrics.left_side_bearing)) * scale_x,
         };
     }
 
@@ -35,10 +34,8 @@ pub const Font = struct {
         if (metrics.scale_x <= 0 or metrics.scale_y <= 0)
             return .{ .pixels = &.{}, .width = 0, .height = 0 };
 
-        const xmin_f: f32 = @floor(metrics.xmin + px);
-        const ymin_f: f32 = @floor(metrics.ymin + py);
-        const offset_x = metrics.xmin + px - xmin_f;
-        const offset_y = metrics.ymin + py - ymin_f;
+        const offset_x = px - @floor(px);
+        const offset_y = py - @floor(py);
         const width: u32 = @ceil(metrics.width + offset_x);
         const height: u32 = @ceil(metrics.height + offset_y);
 
@@ -136,7 +133,6 @@ pub const GlyphMetrics = struct {
     width: f32,
     height: f32,
     advance_width: f32,
-    left_side_bearing: f32,
 };
 
 pub const GlyphBitmap = struct {

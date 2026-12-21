@@ -47,7 +47,7 @@ fn textLine(gpa: Allocator, font: *const Font, surface: []u8, surface_width: u32
         const index = font.codepointGlyphIndex(codepoint);
         const metrics = try font.glyphMetrics(index, scale, scale);
 
-        const px = x.* + metrics.left_side_bearing;
+        const px = x.* + metrics.xmin;
         const py = y.* + vmetrics.ascent + metrics.ymin;
         const bitmap = try font.glyphRasterize(gpa, &metrics, index, px, py);
         defer gpa.free(bitmap.pixels);
