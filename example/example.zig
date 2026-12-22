@@ -32,7 +32,7 @@ pub fn main(init: std.process.Init) !void {
         try textLine(gpa, &jbm_medium, bitmap, width, &x, &y, 80, small_text);
     }
 
-    try dumpPGM(init.io, bitmap, width, height, "title-splash.pgm");
+    try dumpBMP(init.io, bitmap, width, height, "title-splash.bmp");
 }
 
 fn textLine(gpa: Allocator, font: *const Font, surface: []u8, surface_width: u32, x: *f32, y: *f32, char_height: f32, text: [:0]const u8) !void {
@@ -63,8 +63,7 @@ fn blit(src: []u8, dst: []u8, x: u32, y: u32, w: u32, h: u32, width: u32) void {
     }
 }
 
-// TODO: Write a minimal PNG exporter to not have to convert the output each time
-fn dumpPGM(io: std.Io, bitmap: []const u8, width: u32, height: u32, filename: []const u8) !void {
+fn dumpBMP(io: std.Io, bitmap: []const u8, width: u32, height: u32, filename: []const u8) !void {
     const file = try std.Io.Dir.cwd().createFile(io, filename, .{});
     defer file.close(io);
 
@@ -72,7 +71,39 @@ fn dumpPGM(io: std.Io, bitmap: []const u8, width: u32, height: u32, filename: []
     var fw = file.writer(io, &buf);
     const w = &fw.interface;
 
-    try w.print("P5\n{d} {d}\n255\n", .{ width, height });
-    try w.writeAll(bitmap);
+    const padding: u32 = (4 - width % 4) % 4;
+    const image_size: u32 = (width + padding) * height;
+    const data_offset: u32 = 14 + 40 + 256 * 4;
+
+    try w.writeAll("BM");
+    try w.writeInt(u32, data_offset + image_size, .little);
+    try w.writeInt(u32, 0, .little);
+    try w.writeInt(u32, data_offset, .little);
+
+    try w.writeInt(u32, 40, .little);
+    try w.writeInt(i32, @intCast(width), .little);
+    try w.writeInt(i32, @intCast(height), .little);
+    try w.writeInt(u16, 1, .little);
+    try w.writeInt(u16, 8, .little);
+    try w.writeInt(u32, 0, .little);
+    try w.writeInt(u32, image_size, .little);
+    try w.writeInt(i32, 2835, .little);
+    try w.writeInt(i32, 2835, .little);
+    try w.writeInt(u32, 256, .little);
+    try w.writeInt(u32, 0, .little);
+
+    for (0..256) |i| {
+        const v: u8 = @intCast(i);
+        try w.writeAll(&.{ v, v, v, 0 });
+    }
+
+    var y: usize = height;
+    while (y > 0) {
+        y -= 1;
+        const start = y * width;
+        try w.writeAll(bitmap[start..][0..width]);
+        try w.splatByteAll(0, padding);
+    }
+
     try w.flush();
 }

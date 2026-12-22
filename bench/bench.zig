@@ -8,7 +8,7 @@ const Edge = font_zy.Edge;
 const BitmapMetrics = font_zy.BitmapMetrics;
 const Raster = font_zy.Raster;
 
-pub fn tryParseArgs(init: std.process.Init, char: *u21, size: *f32) void {
+fn tryParseArgs(init: std.process.Init, char: *u21, size: *f32) void {
     const args = init.minimal.args.toSlice(init.arena.allocator()) catch return;
     if (args.len == 3) {
         size.* = std.fmt.parseFloat(f32, args[1]) catch return;
