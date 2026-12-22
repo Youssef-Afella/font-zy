@@ -7,8 +7,8 @@ pub fn main(init: std.process.Init) !void {
     const io = init.io;
     const gpa = init.gpa;
 
-    //const bytes = try std.Io.Dir.cwd().readFileAlloc(io, "fonts/JetBrainsMono/JetBrainsMono-Medium.ttf", gpa, .limited(10 * 1024 * 1024));
-    const bytes = try std.Io.Dir.cwd().readFileAlloc(io, "fonts/Roboto/Roboto-Regular.ttf", gpa, .limited(10 * 1024 * 1024));
+    const bytes = try std.Io.Dir.cwd().readFileAlloc(io, "example/JetBrainsMono/JetBrainsMono-Medium.ttf", gpa, .limited(10 * 1024 * 1024));
+    //const bytes = try std.Io.Dir.cwd().readFileAlloc(io, "bench/Roboto/Roboto-Regular.ttf", gpa, .limited(10 * 1024 * 1024));
     defer gpa.free(bytes);
 
     const font = try Font.load(bytes);
@@ -19,7 +19,7 @@ pub fn main(init: std.process.Init) !void {
         for (0..glyphCount) |i| {
             const metrics = try font.glyphMetrics(@truncate(i), scale, scale);
             const bitmap = try font.glyphRasterize(gpa, &metrics, @truncate(i), 0, 0);
-            defer gpa.free(bitmap.pixels);
+            defer bitmap.deinit(gpa);
 
             std.debug.print("Scale {d:.3}:   Glyph {d:>5} Passed! (Bitmap: {}x{})\n", .{ scale, i, bitmap.width, bitmap.height });
         }
