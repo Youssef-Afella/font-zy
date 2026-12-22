@@ -13,6 +13,14 @@ The parser started as a stripped-down version of Andrew Kelley's [TrueType](http
 The core technique comes from [font-rs](https://github.com/raphlinus/font-rs), explained here in the author's [post](https://medium.com/@raphlinus/inside-the-fastest-font-renderer-in-the-world-75ae5270c445).<br>
 Other fast renderers also inspired this project, such as [fontdue](https://github.com/mooman219/fontdue/tree/master) and [titanf](https://github.com/Hoteira/titanf).
 
+## How to import
+
+Requires zig 0.17
+
+```bash
+zig fetch --save git+https://github.com/Youssef-Afella/font-zy
+```
+
 ## Example
 
 A minimal implementation with proper sub-pixel handling exists in the `example` folder. To run it:
@@ -44,9 +52,9 @@ The advantage of font-zy technic shows strongly in very big sizes but since no o
 
 The benchmark only tests the character 'g' from Roboto-Regular. Results at small sizes (<40px/em) can differ from machine to machine, but the lead at large sizes is very clear.
 
-<img width="1464" height="562" alt="Pic1" src="https://github.com/user-attachments/assets/99934cd2-cad6-414f-9be9-4a8a380633a8" />
+<img width="1448" height="559" alt="Pic 1" src="https://github.com/user-attachments/assets/eac91b41-87c5-4238-afcd-b19c9ecbef2f" />
 
-<img width="1465" height="591" alt="Pic2" src="https://github.com/user-attachments/assets/6c93792f-015e-46ce-b6d7-ed8c2502a448" />
+<img width="1421" height="590" alt="Pic 2" src="https://github.com/user-attachments/assets/4e685703-69e0-4cf3-bce1-a52a3f3f01de" />
 
 ## How it works
 
