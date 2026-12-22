@@ -2,7 +2,7 @@
 
 <img width="1200" height="280" alt="Title" src="title-splash.bmp" />
 
-Blazing fast single-threaded font rasterizer written in zig.
+Blazing fast single-threaded CPU font rasterizer written in zig.
 
 The project started as an experimentation with a a little idea I had to accelerate path raster/fill without relying on explicitly written SIMD intrinsics.<br>
 From there it grew to be a full font parser/renderer with some basic safety checks and more thoughtfull handling of user provided data.<br>
